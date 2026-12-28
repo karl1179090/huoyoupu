@@ -257,6 +257,9 @@ export function App() {
       );
     }
 
+    const orderList = <OrderListPage key={[user.id, user.role, activePage].join(':')} printing={activePage === 'printing'}
+      onNewOrder={() => { void applyNavigationTarget({ page: 'order-create' }); }} />;
+
     switch (activePage) {
       case 'order-create':
         return (
@@ -271,66 +274,10 @@ export function App() {
         );
 
       case 'orders':
-        return (
-          <OrderListPage
-            onSelectOrder={id => {
-              setSelectedOrderId(id);
-              setSelectedRevisionId(null);
-              setNavTarget(null);
-              setActivePage('order-detail');
-            }}
-            onNewOrder={() => {
-              setSelectedOrderId(null);
-              setSelectedRevisionId(null);
-              setNavTarget(null);
-              setActivePage('order-create');
-            }}
-            onEditOrder={id => {
-              setSelectedOrderId(id);
-              setSelectedRevisionId(null);
-              setNavTarget(null);
-              setActivePage('order-edit');
-            }}
-            onPrintOrder={id => {
-              setSelectedOrderId(id);
-              setSelectedRevisionId(null);
-              setNavTarget(null);
-              setActivePage('printing');
-            }}
-          />
-        );
+        return orderList;
 
       case 'order-detail':
-        if (!selectedOrderId) {
-          return (
-            <OrderListPage
-              onSelectOrder={id => {
-                setSelectedOrderId(id);
-                setSelectedRevisionId(null);
-                setNavTarget(null);
-                setActivePage('order-detail');
-              }}
-              onNewOrder={() => {
-                setSelectedOrderId(null);
-                setSelectedRevisionId(null);
-                setNavTarget(null);
-                setActivePage('order-create');
-              }}
-              onEditOrder={id => {
-                setSelectedOrderId(id);
-                setSelectedRevisionId(null);
-                setNavTarget(null);
-                setActivePage('order-edit');
-              }}
-              onPrintOrder={id => {
-                setSelectedOrderId(id);
-                setSelectedRevisionId(null);
-                setNavTarget(null);
-                setActivePage('printing');
-              }}
-            />
-          );
-        }
+        if (!selectedOrderId) return orderList;
         return (
           <OrderDetailPage
             orderId={selectedOrderId}
@@ -361,36 +308,7 @@ export function App() {
         );
 
       case 'order-edit':
-        if (!selectedOrderId) {
-          return (
-            <OrderListPage
-              onSelectOrder={id => {
-                setSelectedOrderId(id);
-                setSelectedRevisionId(null);
-                setNavTarget(null);
-                setActivePage('order-detail');
-              }}
-              onNewOrder={() => {
-                setSelectedOrderId(null);
-                setSelectedRevisionId(null);
-                setNavTarget(null);
-                setActivePage('order-create');
-              }}
-              onEditOrder={id => {
-                setSelectedOrderId(id);
-                setSelectedRevisionId(null);
-                setNavTarget(null);
-                setActivePage('order-edit');
-              }}
-              onPrintOrder={id => {
-                setSelectedOrderId(id);
-                setSelectedRevisionId(null);
-                setNavTarget(null);
-                setActivePage('printing');
-              }}
-            />
-          );
-        }
+        if (!selectedOrderId) return orderList;
         return (
           <OrderEditPage
             orderId={selectedOrderId}
@@ -404,38 +322,12 @@ export function App() {
         );
 
       case 'printing':
-        if (!selectedOrderId) {
-          return (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-              <div style={{ padding: '12px 16px', background: 'var(--accent-subtle)', border: '1px solid var(--accent)', borderRadius: 'var(--radius-sm)', color: 'var(--accent)', fontSize: '13px' }}>
-                请选择需要打印单据的订单进行预览与打印
-              </div>
-              <OrderListPage
-                onSelectOrder={id => {
-                  setSelectedOrderId(id);
-                  setSelectedRevisionId(null);
-                  setActivePage('printing');
-                }}
-                onNewOrder={() => setActivePage('order-create')}
-                onEditOrder={id => {
-                  setSelectedOrderId(id);
-                  setActivePage('order-edit');
-                }}
-                onPrintOrder={id => {
-                  setSelectedOrderId(id);
-                  setActivePage('printing');
-                }}
-              />
-            </div>
-          );
-        }
+        if (!selectedOrderId) return orderList;
         return (
           <OrderPrintPreview
             orderId={selectedOrderId}
-            onBack={() => setActivePage('orders')}
-            {...({
-              initialRevisionId: selectedRevisionId || navTarget?.revisionId,
-            } as Record<string, unknown>)}
+            initialRevisionId={selectedRevisionId || navTarget?.revisionId}
+            onBack={() => setActivePage('order-detail')}
           />
         );
 
@@ -563,7 +455,7 @@ export function App() {
       <AppLayout
         activePage={navPageId}
         onNavigate={p => {
-          setActivePage(p);
+          void applyNavigationTarget({ page: p });
         }}
       >
         <React.Suspense fallback={<div role="status">正在加载单据…</div>}>{renderContent()}</React.Suspense>

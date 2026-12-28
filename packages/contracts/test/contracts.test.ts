@@ -5,7 +5,7 @@ import { ContractValidationError, getSchemaValidator, openapiDocument, operation
 import { fixture, schemas, witness } from './fixtures.js';
 
 test('every baseline schema compiles, accepts a structural witness, and rejects undefined', () => {
-  assert.equal(schemaNames.length, 155);
+  assert.equal(schemaNames.length, 174);
   for (const name of schemaNames) {
     const validator = getSchemaValidator(name);
     assert.ok(validator(fixture(name)), `${name}: ${JSON.stringify(validator.errors)}`);
@@ -122,7 +122,7 @@ test('every enum and const branch of the planning schemas is exercised', () => {
 });
 
 test('operation input validation covers path/query/header constraints and rejects unknown input', () => {
-  assert.equal(operationIds.length, 79);
+  assert.equal(operationIds.length, 86);
   assert.doesNotThrow(() => parseOperationRequest('listOrders', { query: { limit: 200 } }));
   assert.throws(() => parseOperationRequest('listOrders', { query: { limit: '50' } }), ContractValidationError);
   assert.throws(() => parseOperationRequest('listOrders', { query: { limit: 201 } }), ContractValidationError);
@@ -158,6 +158,7 @@ test('all documented operations accept typed structural inputs and every respons
         if (parameter.$ref) parameter = document.components.parameters[parameter.$ref.split('/').at(-1)];
         input[parameter.in === 'header' ? 'headers' : parameter.in][parameter.name] = witness(parameter.schema);
       }
+      if (operation['x-exclusive-query']) delete input.query[operation['x-exclusive-query'][0]];
       if (operation.requestBody) input.body = witness(operation.requestBody.content['application/json'].schema);
       assert.doesNotThrow(() => parseOperationRequest(operation.operationId, input), operation.operationId);
       operationsChecked++;

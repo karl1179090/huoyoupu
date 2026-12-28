@@ -32,7 +32,16 @@ import type {
   StocktakePatch,
   OrderAny,
   OrderAdmin,
-  OrderSummaryAny,
+  OrderQuery,
+  OrderPageAdmin,
+  OrderPagePublic,
+  OrderLineQuery,
+  OrderLinePageAdmin,
+  OrderLinePagePublic,
+  OrderOperationQuery,
+  OrderOperationPage,
+  OrderSettlementInput,
+  OrderSettlementDetail,
   OrderQuote,
   OrderQuoteInput,
   OrderDraftInput,
@@ -68,6 +77,10 @@ import type {
   PrintData,
   PrintJob,
   PrintJobInput,
+  PrintBatch,
+  PrintBatchInput,
+  PrintBatchPreview,
+  PrintBatchPreviewInput,
   PrintJobPage,
   PrintStatusInput,
   Company,
@@ -137,16 +150,21 @@ export class ClientError extends Error {
   }
 }
 
-async function request<T>(
-  path: string,
-  options: {
-    method?: string;
-    query?: Record<string, unknown>;
-    body?: unknown;
-    headers?: Record<string, string>;
-    idempotencyKey?: string;
-  } = {}
-): Promise<T> {
+type RequestOptions = {
+  method?: string;
+  query?: Record<string, unknown>;
+  body?: unknown;
+  headers?: Record<string, string>;
+  idempotencyKey?: string;
+};
+
+type RequestResult<T> = { data: T; replayed: boolean };
+
+async function request<T>(path: string, options?: RequestOptions): Promise<T> {
+  return (await requestWithReplay<T>(path, options)).data;
+}
+
+async function requestWithReplay<T>(path: string, options: RequestOptions = {}): Promise<RequestResult<T>> {
   const { method = 'GET', query, body, headers = {}, idempotencyKey } = options;
 
   let url = path.startsWith('/api') ? path : `/api/v1${path.startsWith('/') ? path : '/' + path}`;
@@ -188,13 +206,9 @@ async function request<T>(
     credentials: 'include',
   });
 
-  if (res.status === 204) {
-    return undefined as unknown as T;
-  }
-
   let data: unknown;
   const contentType = res.headers.get('content-type');
-  if (contentType && contentType.includes('application/json')) {
+  if (res.status !== 204 && contentType?.includes('application/json')) {
     try {
       data = await res.json();
     } catch {
@@ -209,7 +223,7 @@ async function request<T>(
     throw new ClientError(res.status, msg, code, err?.details, err?.details?.retryAfterMs as number | undefined);
   }
 
-  return data as T;
+  return { data: data as T, replayed: res.headers.get('Idempotency-Replayed') === 'true' };
 }
 
 // -------------------------------------------------------------
@@ -495,16 +509,24 @@ export async function confirmStocktake(id: string, body: VersionInput, idempoten
 // -------------------------------------------------------------
 // Sales & Orders
 // -------------------------------------------------------------
-export async function listOrders(query?: {
-  q?: string;
-  status?: 'draft' | 'confirmed' | 'voided';
-  customerId?: string;
-  from?: string;
-  to?: string;
-  limit?: number;
-  cursor?: string;
-}): Promise<{ items: OrderSummaryAny[]; nextCursor: string | null }> {
+export async function listOrders(query?: OrderQuery): Promise<OrderPageAdmin | OrderPagePublic> {
   return request('/orders', { query });
+}
+
+export async function listOrderLines(query?: OrderLineQuery): Promise<OrderLinePageAdmin | OrderLinePagePublic> {
+  return request('/order-lines', { query });
+}
+
+export async function listOrderOperations(orderId: string, query?: OrderOperationQuery): Promise<OrderOperationPage> {
+  return request(`/orders/${orderId}/operations`, { query });
+}
+
+export async function getOrderSettlement(orderId: string): Promise<OrderSettlementDetail> {
+  return request(`/orders/${orderId}/settlement`);
+}
+
+export async function settleOrder(orderId: string, body: OrderSettlementInput, idempotencyKey: string): Promise<OrderSettlementDetail> {
+  return request(`/orders/${orderId}/settlements`, { method: 'POST', body, idempotencyKey });
 }
 
 export async function getOrder(id: string): Promise<OrderAny> {
@@ -727,6 +749,22 @@ export async function createPrintJob(orderId: string, body: PrintJobInput, idemp
     body,
     idempotencyKey: idempotencyKey || generateIdempotencyKey(),
   });
+}
+
+export async function requestPrintJob(orderId: string, body: Required<PrintJobInput>, idempotencyKey: string): Promise<RequestResult<PrintJob>> {
+  return requestWithReplay(`/orders/${orderId}/print-jobs`, { method: 'POST', body, idempotencyKey });
+}
+
+export async function previewPrintBatch(body: PrintBatchPreviewInput): Promise<PrintBatchPreview> {
+  return request('/print-batches/preview', { method: 'POST', body });
+}
+
+export async function createPrintBatch(body: PrintBatchInput, idempotencyKey: string): Promise<RequestResult<PrintBatch>> {
+  return requestWithReplay('/print-batches', { method: 'POST', body, idempotencyKey });
+}
+
+export async function getPrintBatch(batchId: string): Promise<PrintBatch> {
+  return request(`/print-batches/${batchId}`);
 }
 
 export async function setPrintJobStatus(jobId: string, body: PrintStatusInput, idempotencyKey?: string): Promise<PrintJob> {

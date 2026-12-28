@@ -1,0 +1,69 @@
+.settlement-strip {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px 16px;
+  background: var(--accent-subtle);
+  padding: 10px 12px;
+  margin: 8px 0 12px;
+  border-radius: var(--radius-sm);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.settlement-form .ant-form-item {
+  margin-bottom: 12px;
+}
+
+.order-settlement .ant-table-cell {
+  overflow-wrap: anywhere;
+}
+
+.order-settlement small {
+  display: block;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+@media (max-width: 640px) {
+  .order-settlement table,
+  .order-settlement .ant-table-tbody {
+    display: block;
+    width: 100%;
+  }
+
+  .order-settlement colgroup,
+  .order-settlement .ant-table-thead {
+    display: none;
+  }
+
+  .order-settlement .ant-table-tbody > tr[data-row-key] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 44%);
+    border-bottom: 1px solid var(--border-default);
+    padding: 8px;
+  }
+
+  .order-settlement .ant-table-tbody > tr.ant-table-placeholder,
+  .order-settlement .ant-table-tbody > tr.ant-table-placeholder > td {
+    display: block;
+  }
+
+  .order-settlement .ant-table-tbody > tr[data-row-key] > td {
+    padding: 2px 0;
+    display: block;
+    border-bottom: 0;
+    min-width: 0;
+  }
+
+  .order-settlement .ant-table-tbody > tr[data-row-key] > td:nth-child(2) {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+
+  .order-settlement .ant-table-tbody > tr[data-row-key] > td:last-child::before {
+    content: '本单分配 ';
+    color: var(--text-muted);
+  }
+}

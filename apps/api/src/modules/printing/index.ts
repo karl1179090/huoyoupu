@@ -4,6 +4,8 @@ import {openapiDocument,parseSchema,parseOperationRequest,parseOperationResponse
 import type {ApiDependencies,OperationContext} from '../../lib/security.js';
 import * as templates from './templates.js';
 import * as jobs from './jobs.js';
+import {getPrintBatch} from './recovery.js';
+import {previewPrintBatch,createPrintBatch} from './batches.js';
 export {currentRevisionPrintStatus} from './state.js';
 export function registerPrinting(app:FastifyInstance,deps:ApiDependencies):void{
  const routes=new Map<OperationId,{method:string;url:string;headers:string[]}>();
@@ -33,6 +35,21 @@ export function registerPrinting(app:FastifyInstance,deps:ApiDependencies):void{
    if(result.replayed)reply.header('Idempotency-Replayed','true');return reply.code(result.status).send(result.body);
   }});
  }
+ app.post(routes.get('previewPrintBatch')!.url,async request=>{
+  const actor=await deps.security.validateReadPost(request,'user');
+  const body=input('previewPrintBatch',request).body!;
+  const data=await withTransaction(deps.pool,async client=>{
+   await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
+   return previewPrintBatch(client,body);
+  });
+  return parseOperationResponse('previewPrintBatch',200,actor.role,data);
+ });
+ write('createPrintBatch',201,(context,request)=>createPrintBatch(context,request.body!),true);
+ app.get(routes.get('getPrintBatch')!.url,async request=>{
+  const actor=await deps.security.requireUser(request);
+  const {batchId}=input('getPrintBatch',request).path!;
+  return parseOperationResponse('getPrintBatch',200,actor.role,await getPrintBatch(deps.pool,batchId,actor));
+ });
  read('getCompany',()=>templates.getCompany(deps.pool));
  read('listPrintTemplates',(request,role)=>templates.listTemplates(deps.pool,role,request.query));
  read('listPrintTemplateVersions',(request,role)=>templates.listTemplateVersions(deps.pool,request.path!.templateId,role,request.query));

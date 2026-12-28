@@ -290,9 +290,13 @@ if (isUnconfigured) {
         assert.ok(snapshotBannerVisible, 'Historical order revision snapshot banner must be visible');
 
         // Assert page is strictly read-only: modify/void/confirm actions are not active
-        const confirmBtn = page.locator('button:has-text("确认订单")');
+        const detail = page.locator('.order-detail');
+        const confirmBtn = detail.getByRole('button', { name: /确认订单|确认开单记账/ });
         assert.equal(await confirmBtn.isVisible(), false, 'Confirm order button must NOT be present in historical revision view');
-        const voidBtn = page.locator('button:has-text("作废订单")');
+        assert.equal(await detail.getByRole('button', { name: /更正改单|编\s*辑/ }).count(), 0, 'Historical revisions must not allow editing');
+        const more = detail.getByRole('button', { name: /更多/ });
+        if (await more.isVisible()) await more.click();
+        const voidBtn = page.getByRole('menuitem', { name: '作废订单' }).or(detail.getByRole('button', { name: '作废订单' }));
         assert.equal(await voidBtn.isVisible(), false, 'Void order button must NOT be present in historical revision view');
 
         // 4.3 Batch query + fragment source alias navigation via huoyoupu:navigate
@@ -375,7 +379,7 @@ if (isUnconfigured) {
         assert.equal(pageReloadCount, 0, 'Employee login must not trigger a full page reload');
 
         // Employee print entrance check
-        const printButton = page.locator('button[title="打印单据"]').first();
+        const printButton = page.locator('button[title="打印单据"]:enabled').first();
         await printButton.waitFor({ state: 'visible', timeout: 10000 });
         assert.ok(await printButton.isVisible(), 'Print entrance (button[title="打印单据"]) must be visible on employee orders view');
 

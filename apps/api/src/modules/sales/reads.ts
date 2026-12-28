@@ -1,5 +1,5 @@
 import type {SchemaValue} from '@huoyoupu/contracts';
-import {projectOrderResponse} from '@huoyoupu/contracts';
+export {listOrders, listOrderLines} from './order-search.js';
 import {roundHalfUp} from '@huoyoupu/money';
 import type {HistoricalPriceLookup} from '../catalog/service.js';
 import {cents,fail,getOrder,timestamp,type Sql} from './model.js';
@@ -8,14 +8,6 @@ function cursor(value:string|undefined,scope:string):string|undefined{
  if(!value)return;try{const parsed:unknown=JSON.parse(Buffer.from(value,'base64url').toString());if(!Array.isArray(parsed)||parsed.length!==2||parsed[0]!==scope||typeof parsed[1]!=='string'||!/^[0-9a-f-]{36}$/i.test(parsed[1]))throw new Error();return parsed[1];}catch{return fail('INVALID_REQUEST','分页游标无效或条件已变化',400);}
 }
 const encode=(scope:string,id:string)=>Buffer.from(JSON.stringify([scope,id])).toString('base64url');
-export async function listOrders(sql:Sql,role:'admin'|'employee',options:{cursor?:string;limit?:number;customerId?:string;status?:string;from?:string;to?:string;q?:string}={}):Promise<SchemaValue<'OrderPageAdmin'>|SchemaValue<'OrderPagePublic'>>{
- const limit=options.limit??50;const scope=JSON.stringify(['orders',options.customerId,options.status,options.from,options.to,options.q]);const after=cursor(options.cursor,scope);
- const rows=await sql.query<{id:string}>(`SELECT o.id FROM sales_orders o JOIN order_revisions r ON r.id=o.current_revision_id WHERE ($1::uuid IS NULL OR o.id>$1) AND ($2::uuid IS NULL OR o.customer_id=$2) AND ($3::text IS NULL OR o.status=$3) AND ($4::timestamptz IS NULL OR o.confirmed_at>=$4) AND ($5::timestamptz IS NULL OR o.confirmed_at<$5) AND ($6::text IS NULL OR position(lower($6) IN lower(o.order_no || ' ' || (r.address_snapshot->>'customerName')))>0) ORDER BY o.id LIMIT $7`,[after??null,options.customerId??null,options.status??null,options.from??null,options.to??null,options.q??null,limit+1]);
- const items=[];for(const row of rows.rows.slice(0,limit)){
-  const order=await getOrder(sql,row.id);items.push({id:order.id,orderNo:order.orderNo,status:order.status,customerId:order.customerId,customerName:order.deliverySnapshot.customerName,version:order.version,revisionId:order.revisionId,revisionNo:order.revisionNo,totalAmount:order.totalAmount,confirmedAt:order.confirmedAt,deliveryStatus:order.deliveryStatus,currentRevisionPrintStatus:order.currentRevisionPrintStatus,updatedAt:order.updatedAt,costAmount:order.costAmount,grossProfit:order.grossProfit});
- }
- return projectOrderResponse(role,'page',{items,nextCursor:rows.rows.length>limit?encode(scope,items.at(-1)!.id):null,asOf:new Date().toISOString()});
-}
 export async function listRevisions(sql:Sql,id:string,options:{cursor?:string;limit?:number}={}):Promise<SchemaValue<'OrderRevisionPage'>>{
  const order=await getOrder(sql,id);const limit=options.limit??50;const scope=`revisions:${id}`;const after=cursor(options.cursor,scope);
  const result=await sql.query('SELECT * FROM order_revisions WHERE order_id=$1 AND ($2::uuid IS NULL OR id>$2) ORDER BY id LIMIT $3',[id,after??null,limit+1]);

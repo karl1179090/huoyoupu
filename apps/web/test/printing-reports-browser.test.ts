@@ -7,7 +7,7 @@ import { parseSchema } from '@huoyoupu/contracts';
 import { getDefaultPrintConfig } from '../src/pages/printing/printConfigLogic.js';
 import type { PrintTemplate, PrintTemplateVersion } from '../src/api/types.js';
 
-const CREDS_PATH = process.env.HYP_CREDENTIALS_FILE || '/tmp/huoyoupu-dev-mTw6IP/credentials.json';
+const CREDS_PATH = process.env.HYP_CREDENTIALS_FILE || '';
 const BASE_URL = process.env.HYP_BASE_URL || 'http://localhost:5173';
 const API_BASE = process.env.HYP_API_BASE || 'http://127.0.0.1:3000/api/v1';
 const ORIGIN = BASE_URL;
@@ -67,14 +67,17 @@ async function loginAs(context: BrowserContext, account: Account): Promise<Page>
 
 async function openPrintPreview(page: Page, orderNo: string): Promise<void> {
   await page.locator('text="打印单据"').first().click();
-  const search = page.locator('input[placeholder*="搜索订单号"]').first();
-  await search.waitFor({ state: 'visible', timeout: 10000 });
-  await search.fill(orderNo);
-  await page.locator('form button:has-text("搜索")').first().click();
+  await page.getByPlaceholder('搜索单号').fill(orderNo);
+  await page.locator('.oc-filters button[type="submit"]').click();
   const row = page.locator('tbody tr').filter({ hasText: orderNo }).first();
   await row.waitFor({ state: 'visible', timeout: 10000 });
   await row.locator('button[title="打印单据"]').click();
   await page.waitForSelector('.printable-sheet', { timeout: 15000 });
+}
+
+async function chooseSetting(page: Page, label: string, value: string) {
+  await page.locator('.ptm').getByLabel(label, { exact: true }).click();
+  await page.locator('.ant-select-dropdown:visible .ant-select-item-option').getByText(value, { exact: true }).click();
 }
 
 describe('Printing & Reports Real Browser Acceptance Tests (Tasks 12.7, 12.8, 13.3)', () => {
@@ -372,31 +375,16 @@ describe('Printing & Reports Real Browser Acceptance Tests (Tasks 12.7, 12.8, 13
 
       // 1.2 Open the real template manager and select the isolated template.
       await page.locator('button:has-text("模板配置")').click();
-      await page.waitForSelector('.print-template-grid', { timeout: 10000 });
-      const tplOption = page.locator('.print-template-grid').getByText(tplA.name, { exact: true });
-      await tplOption.waitFor({ state: 'visible', timeout: 8000 });
-      await tplOption.click();
-      await page.waitForSelector('text=1. 纸张与边距配置 (Paper)', { timeout: 8000 });
+      await chooseSetting(page, '打印模板', tplA.name);
 
       // 1.3 Real UI edits across all 4 configuration areas.
-      await page.locator('.card:has-text("1. 纸张与边距配置") select').first().selectOption('A5');
-      await page.locator('.card:has-text("1. 纸张与边距配置") select').nth(1).selectOption('landscape');
-      await page.locator('.card:has-text("1. 纸张与边距配置") input[type="number"]').first().fill('6');
-
-      const addCompanyAddressBtn = page.locator(
-        '.card:has-text("2. 表头信息白名单与顺序") button:has-text("+ 企业地址")'
-      );
-      await addCompanyAddressBtn.waitFor({ state: 'visible', timeout: 8000 });
-      await addCompanyAddressBtn.click();
-      await page
-        .locator('.card:has-text("2. 表头信息白名单与顺序") span:has-text("(companyAddress)")')
-        .first()
-        .waitFor({ state: 'visible' });
-
-      await page
-        .locator('.card:has-text("3. 表格列配置与列宽顺序") table tbody tr:first-child input[type="number"]')
-        .fill('36');
-      await page.locator('.card:has-text("4. 最小行高与单据备注") input[type="number"]').fill('12');
+      await chooseSetting(page, '纸型或预设', 'A5');
+      await chooseSetting(page, '纸张方向', '横向');
+      await page.getByLabel('统一边距').fill('6');
+      await page.getByRole('checkbox', { name: '企业地址' }).check();
+      await page.getByRole('button', { name: '上移企业地址' }).waitFor();
+      await page.getByLabel('商品名称列宽').fill('36');
+      await page.getByLabel('最小行高').fill('12');
 
       // 1.4 Save via the real UI and capture the authentic POST version response.
       const savePromise = page.waitForResponse(
@@ -406,7 +394,7 @@ describe('Printing & Reports Real Browser Acceptance Tests (Tasks 12.7, 12.8, 13
           res.status() === 201,
         { timeout: 15000 }
       );
-      await page.locator('button:has-text("保存并发布为新版本")').click();
+      await page.getByRole('button', { name: '保存为新版本', exact: true }).click();
       const saveRes = await savePromise;
       assert.equal(saveRes.status(), 201, 'Saving a new template version via UI must return HTTP 201');
       const savedTpl = (await saveRes.json()) as PrintTemplate;
@@ -451,7 +439,7 @@ describe('Printing & Reports Real Browser Acceptance Tests (Tasks 12.7, 12.8, 13
       assert.ok(afterPublish.some(t => t.id === tplA.id), 'Template A must remain reachable via full pagination');
 
       // 1.6 Close the manager and bind the genuinely old order revision + old template version.
-      await page.locator('button:has-text("关闭")').first().click();
+      await page.locator('.ptm').getByRole('button', { name: /关\s*闭/ }).click();
       await page.waitForSelector('.printable-sheet', { timeout: 10000 });
 
       const tplSelect = page
@@ -459,7 +447,7 @@ describe('Printing & Reports Real Browser Acceptance Tests (Tasks 12.7, 12.8, 13
         .filter({ has: page.locator('span', { hasText: '出库模板：' }) })
         .locator('select');
       await tplSelect.selectOption(tplA.id);
-      await page.waitForTimeout(600);
+      await page.locator(`.print-version-bar option[value="${newVersionId}"]`).waitFor({ state: 'attached' });
 
       // Record real print-data traffic so a miss reports the actual URLs instead of a bare timeout.
       const printDataTraffic: string[] = [];
@@ -574,6 +562,8 @@ describe('Printing & Reports Real Browser Acceptance Tests (Tasks 12.7, 12.8, 13
         'PrintData header fields must match the old version config'
       );
 
+      await page.getByText('历史模板版本', { exact: true }).waitFor();
+      await page.locator('.print-document-output .printable-sheet').first().waitFor();
       const pageStyle = await page.evaluate(
         () => document.getElementById('dynamic-order-print-page-style')?.textContent
       );
@@ -653,7 +643,7 @@ describe('Printing & Reports Real Browser Acceptance Tests (Tasks 12.7, 12.8, 13
 
       await openPrintPreview(page, fixtureOrderNo);
       await page.locator('button:has-text("模板配置")').click();
-      await page.waitForSelector('.print-template-grid', { timeout: 10000 });
+      await page.waitForSelector('.ptm-grid', { timeout: 10000 });
 
       // Delay only template A's real versions response; keep fetching the real API.
       let releaseA: () => void = () => {};
@@ -673,9 +663,7 @@ describe('Printing & Reports Real Browser Acceptance Tests (Tasks 12.7, 12.8, 13
         req => req.url().includes(`/print-templates/${tplA.id}/versions`),
         { timeout: 15000 }
       );
-      const aOption = page.locator('.print-template-grid').getByText(tplA.name, { exact: true });
-      await aOption.waitFor({ state: 'visible', timeout: 8000 });
-      await aOption.click();
+      await chooseSetting(page, '打印模板', tplA.name);
       await aRequestPromise;
 
       // Switch to B while A's response is still held back.
@@ -683,26 +671,28 @@ describe('Printing & Reports Real Browser Acceptance Tests (Tasks 12.7, 12.8, 13
         res => res.url().includes(`/print-templates/${tplB.id}/versions`) && res.status() === 200,
         { timeout: 15000 }
       );
-      const bOption = page.locator('.print-template-grid').getByText(tplB.name, { exact: true });
-      await bOption.waitFor({ state: 'visible', timeout: 8000 });
-      await bOption.click();
+      await chooseSetting(page, '打印模板', tplB.name);
       assert.equal((await bVersionsPromise).status(), 200, 'Template B versions must load from the real API');
-      await page.getByText(`当前配置版本: v${tplBState!.currentTemplateVersionNo}`).first().waitFor({ state: 'visible', timeout: 10000 });
-
-      const paperCard = page.locator('.card:has-text("1. 纸张与边距配置") select').first();
-      assert.equal(await paperCard.inputValue(), tplBState!.config.paper.size, 'Editor must show template B paper config');
+      const manager = page.locator('.ptm-grid');
+      const version = manager.getByText(`当前版本 v${tplBState!.currentTemplateVersionNo}`, { exact: true });
+      await version.waitFor();
+      const paperCard = manager.locator('.ptm-pair .ant-select').first();
+      assert.equal(await paperCard.innerText(), tplBState!.config.paper.size, 'Editor must show template B paper config');
 
       // Release the late A response and assert B remains fully selected.
       assert.ok(delayedAResponses >= 1, 'Template A versions request must have been intercepted');
+      const late = page.waitForResponse(res => res.url().includes(`/print-templates/${tplA.id}/versions`));
       releaseA();
-      await page.waitForTimeout(1200);
-
-      await page.getByText(`当前配置版本: v${tplBState!.currentTemplateVersionNo}`).first().waitFor({ state: 'visible', timeout: 5000 });
-      assert.equal(await paperCard.inputValue(), tplBState!.config.paper.size, 'Late A response must not overwrite B config');
-      const managerText = await page.locator('.print-template-grid').innerText();
-      assert.ok(managerText.includes(tplB.name), 'Template B must remain selected after the late A response');
-      // A's published v2 row must never appear under B (B has exactly one version).
-      assert.ok(!/v2\s*\(/.test(managerText), 'Late A versions must not be rendered under template B');
+      await (await late).finished();
+      await version.waitFor();
+      assert.equal(await paperCard.innerText(), tplBState!.config.paper.size, 'Late A response must not overwrite B config');
+      assert.ok((await manager.innerText()).includes(tplB.name), 'Template B must remain selected after the late A response');
+      // B has just its initial version. No current or historical version of A can be listed.
+      await manager.getByLabel('模板版本', { exact: true }).click();
+      const options = page.locator('.ant-select-dropdown:visible')
+        .filter({ hasText: '当前版本' }).locator('.ant-select-item-option-content');
+      await options.first().waitFor();
+      assert.deepEqual(await options.allTextContents(), [`当前版本 v${tplBState!.currentTemplateVersionNo}`]);
 
       await page.unroute(delayedRoute);
     } finally {
@@ -913,7 +903,7 @@ describe('Printing & Reports Real Browser Acceptance Tests (Tasks 12.7, 12.8, 13
       await page.waitForTimeout(800);
       assert.equal(managementRequests.length, 0, `Employee preview must issue ZERO template-management requests: ${managementRequests.join(',')}`);
       assert.equal(await page.locator('button:has-text("模板配置")').count(), 0, 'Employee must not see template management controls');
-      assert.equal(await page.locator('text=已定义模板').count(), 0, 'Employee must not see the template management sidebar');
+      assert.equal(await page.locator('.ptm').count(), 0, 'Employee must not see the template management sidebar');
 
       // Cost/gross-margin must not appear inside the printable document itself.
       const sheetText = (await page.locator('.printable-sheet').first().innerText()).trim();

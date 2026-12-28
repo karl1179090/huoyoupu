@@ -1,0 +1,46 @@
+.pr-history {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: 10px;
+  padding: 14px;
+  background: var(--bg-surface, white);
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  font-size: 14px;
+}
+
+.pr-summary, .pr-bulk {
+  padding: 8px;
+  border-radius: 6px;
+  background: #f1f6ff;
+}
+
+.print-results .pr-bulk { margin: 10px 0; }
+.print-results .ant-modal-body { overflow: auto; max-height: 60dvh; overflow-wrap: anywhere; }
+.print-results .ant-select { width: 130px; }
+.print-results .pr-row strong { margin-right: 8px; }
+
+.pr-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 0;
+  border-bottom: 1px solid #edf0f4;
+  overflow-wrap: anywhere;
+}
+.pr-row:last-child { border-bottom: 0; }
+.pr-row > .ant-typography-danger { flex-basis: 100%; }
+@media (max-width: 560px) {
+  .pr-history { padding: 10px; }
+  .pr-number, .print-results .pr-row strong {
+    display: block;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+    margin-right: 0;
+  }
+  .print-results .pr-row .ant-select { width: 100%; }
+}

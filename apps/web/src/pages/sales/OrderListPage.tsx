@@ -1,267 +1,197 @@
-import React, { useState, useEffect } from 'react';
-import type { OrderSummaryAny } from '../../api/types.js';
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Alert, Button, ConfigProvider, Drawer, Grid, Pagination, Spin, Tabs, message } from 'antd';
+import zhCN from 'antd/locale/zh_CN';
+import { PlusOutlined, PrinterOutlined } from '@ant-design/icons';
+import type { OrderLineQuery } from '../../api/types.js';
 import * as api from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.js';
-import {
-  SearchIcon,
-  PlusIcon,
-  RefreshCwIcon,
-  TruckIcon,
-  PrinterIcon,
-} from '../../components/icons/index.js';
+import { OrderPrintPreview } from '../printing/OrderPrintPreview.js';
+import { OrderDetailPage } from './OrderDetailPage.js';
+import { OrderFilters } from './OrderFilters.js';
+import { OrderResults, type Result } from './OrderResults.js';
+import './order-list.css';
 
-interface OrderListPageProps {
-  onSelectOrder: (orderId: string) => void;
-  onNewOrder: () => void;
-  onEditOrder: (orderId: string) => void;
-  onPrintOrder: (orderId: string) => void;
-}
+const OrderEditPage = lazy(() => import('./OrderEditPage.js').then(m => ({ default: m.OrderEditPage })));
+type View = Result['view'];
+type Action = { kind: 'edit'; id: string } | { kind: 'print'; id: string; orderIds?: string[]; revisionId?: string };
+const firstPage = { page: 1, limit: 20 };
 
-export function OrderListPage({
-  onSelectOrder,
-  onNewOrder,
-  onEditOrder,
-  onPrintOrder,
-}: OrderListPageProps) {
+export function OrderListPage({ onNewOrder, printing }: { onNewOrder: () => void; printing?: boolean }) {
   const { isAdmin } = useAuth();
-  const [orders, setOrders] = useState<OrderSummaryAny[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'draft' | 'confirmed' | 'voided' | ''>('');
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const mobile = !Grid.useBreakpoint().md;
+  const [view, setView] = useState<View>('orders');
+  const [filters, setFilters] = useState<OrderLineQuery>({});
+  const [positions, setPositions] = useState({ orders: firstPage, lines: firstPage });
+  const [selected, setSelected] = useState<string[]>([]);
+  const [result, setResult] = useState<Result>();
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [refresh, setRefresh] = useState(0);
+  const [detail, setDetail] = useState<{ id: string; revisionId?: string }>();
+  const [action, setAction] = useState<Action>();
+  const origin = useRef<HTMLButtonElement>(null);
+  const root = useRef<HTMLElement>(null);
+  const scroll = useRef({ orders: { top: 0, left: 0 }, lines: { top: 0, left: 0 } });
+  const { page, limit } = positions[view];
+  const lines = view === 'lines';
+
+  function rememberScroll() {
+    scroll.current[view] = {
+      top: root.current?.closest('main')?.parentElement?.scrollTop ?? 0,
+      left: root.current?.querySelector('.ant-table-content')?.scrollLeft ?? 0,
+    };
+  }
+
+  useLayoutEffect(() => {
+    const container = root.current?.closest('main')?.parentElement;
+    if (action) {
+      container?.scrollTo(0, 0);
+    } else if (result?.view === view) {
+      const { top, left } = scroll.current[view];
+      container?.scrollTo(0, top);
+      root.current?.querySelector('.ant-table-content')?.scrollTo(left, 0);
+    }
+  }, [result, action, view]);
 
   useEffect(() => {
-    void loadOrders();
-  }, [statusFilter]);
-
-  const loadOrders = async (cursor?: string) => {
+    let active = true;
     setLoading(true);
-    try {
-      const res = await api.listOrders({
-        q: searchQuery.trim() || undefined,
-        status: statusFilter || undefined,
-        limit: 50,
-        cursor,
-      });
-      if (cursor) {
-        setOrders(prev => [...prev, ...res.items]);
-      } else {
-        setOrders(res.items);
+    setError('');
+    async function load() {
+      const { product, ...common } = filters;
+      const query = { ...common, page, limit };
+      const next: Result = lines
+        ? { view: 'lines', data: await api.listOrderLines({ ...query, product }) }
+        : { view: 'orders', data: await api.listOrders(query) };
+      if (!active) return;
+      const last = Math.max(1, Math.ceil((next.data.total ?? next.data.items.length) / limit));
+      if (page > last) {
+        scroll.current[view].top = 0;
+        setPositions(p => ({ ...p, [view]: { page: last, limit } }));
+        return;
       }
-      setNextCursor(res.nextCursor);
-    } catch {
-      if (!cursor) setOrders([]);
-    } finally {
+      if (next.view === 'orders') {
+        const invalid = new Set(next.data.items.filter(row => row.status !== 'confirmed').map(row => row.id));
+        setSelected(ids => next.data.total === 0 ? [] : ids.filter(id => !invalid.has(id)));
+      }
+      setResult(next);
       setLoading(false);
     }
-  };
+    load().catch(e => {
+      if (!active) return;
+      setError(e instanceof Error ? e.message : '查询失败');
+      setResult(undefined);
+      setLoading(false);
+    });
+    return () => { active = false; };
+  }, [filters, view, page, limit, refresh]);
 
-  const handleSearchSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    void loadOrders();
-  };
+  function query(next: OrderLineQuery) {
+    setSelected([]);
+    const resetBoth = (Object.keys(next) as (keyof OrderLineQuery)[]).some(key =>
+      key !== 'product' && next[key] !== filters[key]);
+    for (const key of ['orders', 'lines'] as const) {
+      if (resetBoth || key === view) scroll.current[key] = { top: 0, left: 0 };
+    }
+    setPositions(p => ({
+      orders: resetBoth || !lines ? { ...p.orders, page: 1 } : p.orders,
+      lines: resetBoth || lines ? { ...p.lines, page: 1 } : p.lines,
+    }));
+    setResult(undefined);
+    setFilters(next);
+  }
 
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-      {/* Page Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <div>
-          <h1 style={{ fontSize: '20px', fontWeight: 700, color: 'var(--text-main)' }}>
-            销售订单管理
-          </h1>
-          <p style={{ fontSize: '13px', color: 'var(--text-muted)' }}>
-            查看销售订单生命周期、版本记录、配送与打印状态
-          </p>
+  function changePage(page: number, count: number) {
+    if (page === positions[view].page && count === limit) return;
+    scroll.current[view].top = 0;
+    setResult(undefined);
+    setPositions(p => ({ ...p, [view]: { page: count === limit ? page : 1, limit: count } }));
+  }
+
+  function changeView(key: string) {
+    rememberScroll();
+    setSelected([]);
+    setResult(undefined);
+    setView(key === 'lines' ? 'lines' : 'orders');
+  }
+
+  function changed() {
+    // 操作有可能让该单退出原筛选，不能将它留在不可见的批量选择中。
+    if (detail && (filters.status || filters.paymentStatus || filters.printStatus || filters.customerName || filters.warehouseName)) {
+      setSelected(ids => ids.filter(id => id !== detail.id));
+    }
+    if (action?.kind === 'print' && filters.printStatus) {
+      const printed = new Set(action.orderIds ?? [action.id]);
+      setSelected(ids => ids.filter(id => !printed.has(id)));
+    }
+    setRefresh(n => n + 1);
+  }
+
+  function start(next: Action) {
+    rememberScroll();
+    setAction(next);
+  }
+  function print(id: string, revisionId?: string) {
+    if (detail) setDetail({ id, revisionId });
+    start({ kind: 'print', id, revisionId });
+  }
+
+  const batch = <Button type={mobile ? 'primary' : 'default'} icon={<PrinterOutlined aria-hidden />}
+    disabled={!selected.length || loading || !!error}
+    onClick={() => start({ kind: 'print', id: selected[0]!, orderIds: selected })}>批量打印 ({selected.length})</Button>;
+  return <ConfigProvider locale={zhCN} button={{ autoInsertSpace: false }}>
+    <section ref={root} className="order-center tabular-nums" hidden={!!action} tabIndex={-1}>
+      <header>
+        <h1>销售订单管理</h1>
+        <div className="oc-actions">
+          {!lines && !mobile && batch}
+          {isAdmin && <Button type="primary" icon={<PlusOutlined aria-hidden />} onClick={onNewOrder}>新建订单</Button>}
         </div>
-
-        {isAdmin && (
-          <button type="button" onClick={onNewOrder} className="btn btn-primary">
-            <PlusIcon size={16} />
-            <span>新建销售订单</span>
-          </button>
-        )}
+      </header>
+      {printing && <p>请选择需要打印的已确认订单，可跨页勾选后批量打印。</p>}
+      <div className="oc-panel">
+        <Tabs activeKey={view} items={[{ key: 'orders', label: '订单列表' }, { key: 'lines', label: '商品明细' }]} onChange={changeView} />
+        <OrderFilters lines={lines} admin={isAdmin} mobile={mobile} onQuery={query} />
+        {error && <Alert type="error" title={error} action={<Button onClick={() => setRefresh(n => n + 1)}>重试</Button>} />}
+        <Spin spinning={loading}>
+          {result?.view === view ? <>
+            <OrderResults result={result} admin={isAdmin} mobile={mobile} selected={selected}
+              onSelect={ids => {
+                if (ids.length > 200) void message.warning('一次最多可打印 200 单');
+                else setSelected(ids);
+              }}
+              onDetail={(id, trigger) => { rememberScroll(); origin.current = trigger; setDetail({ id }); }}
+              onPrint={print} />
+            <Pagination current={page} total={result.data.total ?? result.data.items.length} pageSize={limit}
+              onChange={changePage} size={mobile ? 'small' : 'middle'} simple={mobile}
+              showSizeChanger={!mobile} pageSizeOptions={[10, 20, 50, 100]} showTotal={n => '共 ' + n + ' 条'} />
+          </> : loading && <div style={{ height: 150 }} />}
+        </Spin>
       </div>
+      {!lines && selected.length > 0 && <div className="oc-selection">
+        <span>已选 {selected.length} 单</span>
+        <Button type="link" onClick={() => setSelected([])}>清空</Button>{mobile && batch}
+      </div>}
+    </section>
 
-      {/* Filter and Search Bar */}
-      <div className="card">
-        <div className="card-body" style={{ padding: '12px 16px', display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}>
-          {/* Search Input */}
-          <form onSubmit={handleSearchSubmit} style={{ display: 'flex', gap: '8px', flex: 1, minWidth: '240px' }}>
-            <div style={{ position: 'relative', flex: 1 }}>
-              <SearchIcon size={16} style={{ position: 'absolute', left: '10px', top: '9px', color: 'var(--text-subtle)' }} />
-              <input
-                type="text"
-                className="input"
-                style={{ paddingLeft: '32px' }}
-                placeholder="搜索订单号、关键词..."
-                value={searchQuery}
-                onChange={e => setSearchQuery(e.target.value)}
-              />
-            </div>
-            <button type="submit" className="btn btn-secondary">
-              搜索
-            </button>
-          </form>
+    <Drawer title="订单详情" size={mobile ? '100%' : '80%'} open={!!detail && !action} destroyOnHidden
+      styles={{ body: { padding: mobile ? 12 : 20 } }} focusable={{ focusTriggerAfterClose: false }}
+      onClose={() => setDetail(undefined)}
+      afterOpenChange={open => {
+        if (!open && !action) {
+          const target = origin.current?.isConnected ? origin.current : root.current;
+          target?.focus({ preventScroll: true });
+        }
+      }}>
+      {detail && !action && <OrderDetailPage embedded orderId={detail.id} initialRevisionId={detail.revisionId}
+        onBack={() => setDetail(undefined)} onChanged={changed} onPrintOrder={print} onEditOrder={id => start({ kind: 'edit', id })} />}
+    </Drawer>
 
-          {/* Status Filter */}
-          <div style={{ display: 'flex', gap: '6px' }}>
-            {[
-              { id: '' as const, label: '全部状态' },
-              { id: 'draft' as const, label: '草稿' },
-              { id: 'confirmed' as const, label: '已确认' },
-              { id: 'voided' as const, label: '已作废' },
-            ].map(tab => (
-              <button
-                key={tab.id}
-                onClick={() => setStatusFilter(tab.id)}
-                className={`btn btn-sm ${statusFilter === tab.id ? 'btn-primary' : 'btn-ghost'}`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-
-          <button
-            type="button"
-            onClick={() => void loadOrders()}
-            className="btn btn-ghost btn-sm"
-            title="刷新数据"
-            style={{ padding: '6px' }}
-          >
-            <RefreshCwIcon size={16} />
-          </button>
-        </div>
-      </div>
-
-      {/* Orders Table Card */}
-      <div className="table-container">
-        <table className="table">
-          <thead>
-            <tr>
-              <th>订单单号</th>
-              <th>下单客户</th>
-              <th>订单状态</th>
-              <th>配送状态</th>
-              <th>版本</th>
-              <th className="text-right">订单金额 (元)</th>
-              <th>打印状态</th>
-              <th>更新时间</th>
-              <th className="text-right">操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            {loading && orders.length === 0 ? (
-              <tr>
-                <td colSpan={9} style={{ textAlign: 'center', padding: '32px', color: 'var(--text-subtle)' }}>
-                  加载订单列表中...
-                </td>
-              </tr>
-            ) : orders.length === 0 ? (
-              <tr>
-                <td colSpan={9} style={{ textAlign: 'center', padding: '32px', color: 'var(--text-subtle)' }}>
-                  未找到相关订单数据
-                </td>
-              </tr>
-            ) : (
-              orders.map(order => {
-                const isDraft = order.status === 'draft';
-                const isConfirmed = order.status === 'confirmed';
-                const isVoided = order.status === 'voided';
-                const isDelivered = order.deliveryStatus === 'delivered';
-
-                return (
-                  <tr key={order.id} style={{ cursor: 'pointer' }} onClick={() => onSelectOrder(order.id)}>
-                    <td style={{ fontWeight: 600 }}>
-                      <span style={{ color: 'var(--accent)' }}>{order.orderNo}</span>
-                    </td>
-                    <td>
-                      <span style={{ fontWeight: 500 }}>{order.customerName}</span>
-                    </td>
-                    <td>
-                      {isDraft && <span className="badge badge-warning">草稿</span>}
-                      {isConfirmed && <span className="badge badge-success">已确认</span>}
-                      {isVoided && <span className="badge badge-danger">已作废</span>}
-                    </td>
-                    <td>
-                      {isDelivered ? (
-                        <span className="badge badge-info" style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
-                          <TruckIcon size={12} /> 已配送
-                        </span>
-                      ) : (
-                        <span className="badge badge-default">未配送</span>
-                      )}
-                    </td>
-                    <td>
-                      <span className="badge badge-default" style={{ fontSize: '11px' }}>
-                        v{order.revisionNo}
-                      </span>
-                    </td>
-                    <td className="tabular-nums text-right" style={{ fontWeight: 600 }}>
-                      ¥{order.totalAmount}
-                    </td>
-                    <td>
-                      {order.currentRevisionPrintStatus === 'user_confirmed' ? (
-                        <span className="badge badge-success" style={{ fontSize: '11px' }}>已确认出纸</span>
-                      ) : order.currentRevisionPrintStatus === 'requested' ? (
-                        <span className="badge badge-info" style={{ fontSize: '11px' }}>已请求打印</span>
-                      ) : order.currentRevisionPrintStatus === 'client_error' ? (
-                        <span className="badge badge-danger" style={{ fontSize: '11px' }}>打印失败</span>
-                      ) : (
-                        <span className="badge badge-default" style={{ fontSize: '11px' }}>未打印</span>
-                      )}
-                    </td>
-                    <td style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                      {order.updatedAt ? order.updatedAt.substring(0, 16).replace('T', ' ') : '—'}
-                    </td>
-                    <td className="text-right" onClick={e => e.stopPropagation()}>
-                      <div style={{ display: 'inline-flex', gap: '6px' }}>
-                        <button
-                          type="button"
-                          onClick={() => onSelectOrder(order.id)}
-                          className="btn btn-secondary btn-sm"
-                        >
-                          详情
-                        </button>
-                        {isAdmin && isConfirmed && (
-                          <button
-                            type="button"
-                            onClick={() => onEditOrder(order.id)}
-                            className="btn btn-ghost btn-sm"
-                          >
-                            改单
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => onPrintOrder(order.id)}
-                          className="btn btn-ghost btn-sm"
-                          title="打印单据"
-                        >
-                          <PrinterIcon size={14} />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      {/* Pagination Load More */}
-      {nextCursor && (
-        <div style={{ textAlign: 'center', marginTop: '8px' }}>
-          <button
-            type="button"
-            onClick={() => void loadOrders(nextCursor)}
-            className="btn btn-secondary btn-sm"
-            disabled={loading}
-          >
-            {loading ? '加载中...' : '加载更多订单'}
-          </button>
-        </div>
-      )}
-    </div>
-  );
+    {action?.kind === 'edit' && isAdmin && <Suspense fallback={<Spin />}>
+      <OrderEditPage orderId={action.id} onBack={() => setAction(undefined)}
+        onRevisionSuccess={id => { setDetail({ id }); setAction(undefined); changed(); }} />
+    </Suspense>}
+    {action?.kind === 'print' && <OrderPrintPreview orderId={action.id} orderIds={action.orderIds}
+      initialRevisionId={action.revisionId} onBack={() => setAction(undefined)} onChanged={changed} />}
+  </ConfigProvider>;
 }

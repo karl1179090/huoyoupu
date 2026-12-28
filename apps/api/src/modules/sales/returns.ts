@@ -1,34 +1,98 @@
 import {randomUUID} from 'node:crypto';
-import type {SchemaValue} from '@huoyoupu/contracts';
+import {validateSchema,type SchemaValue} from '@huoyoupu/contracts';
 import {allocateFromSource} from '@huoyoupu/money';
+import {AppError} from '../../lib/errors.js';
 import type {OperationContext} from '../../lib/security.js';
 import type {FinancePort} from '../finance/port.js';
 import {lockStockBalances,restoreInventory} from '../inventory/stock.js';
 import {returnAmounts} from './amounts.js';
 import {claimCost,selectForLine,sources} from './allocations.js';
-import {cents,fail,loadLines,lockOrder,money,orderHeader,requireState,timestamp,type Sql} from './model.js';
+import {cents,fail,loadLines,lockOrder,money,orderHeader,requireState,returnableQuantity,sum,timestamp,type PreparedLine,type Sql} from './model.js';
 
-export async function getReturn(sql:Sql,id:string):Promise<SchemaValue<'SalesReturn'>>{
- const r=(await sql.query(`SELECT r.*,o.version AS order_version FROM sales_returns r JOIN sales_orders o ON o.id=r.order_id WHERE r.id=$1`,[id])).rows[0];if(!r)fail('NOT_FOUND','退货不存在',404);
- const raw=(await sql.query('SELECT * FROM return_lines WHERE return_id=$1 ORDER BY id',[id])).rows;
- const lines=[];
- for(const line of raw){const allocations=(await sql.query(`SELECT a.*,s.batch_id,b.warehouse_id FROM return_allocations a JOIN sale_allocations s ON s.id=a.sale_allocation_id JOIN inventory_batches b ON b.id=s.batch_id WHERE a.return_line_id=$1 ORDER BY a.id`,[line.id])).rows.map(a=>({id:a.id,saleAllocationId:a.sale_allocation_id,batchId:a.batch_id,warehouseId:a.warehouse_id,quantityBase:Number(a.quantity_base),returnAmount:a.return_amount,costCreditAmount:a.cost_credit_amount,restockedQuantityBase:Number(a.restocked_quantity_base)}));lines.push({id:line.id,lineId:line.order_line_id,quantityBase:Number(line.quantity_base),returnAmount:line.return_amount,costCreditAmount:line.cost_credit_amount,restockDisposition:line.restock_disposition,restockedQuantityBase:Number(line.restocked_quantity_base),allocations});}
- const refunded=(await sql.query(`SELECT COALESCE(sum(amount),0)::numeric(20,2)::text AS amount FROM cash_events WHERE related_return_id=$1 AND kind='refund' AND status='active'`,[id])).rows[0]!.amount;
- return{id:r.id,returnNo:r.return_no,orderId:r.order_id,sourceRevisionId:r.source_revision_id,orderVersion:Number(r.order_version),version:Number(r.version),status:r.status,confirmedAt:timestamp(r.confirmed_at),returnAmount:money(lines.reduce((v,l)=>v+cents(l.returnAmount),0n)),costCreditAmount:money(lines.reduce((v,l)=>v+cents(l.costCreditAmount),0n)),refundedAmount:refunded,lines,customerIdAtConfirmation:r.customer_id_at_confirmation,customerNameAtConfirmation:r.customer_name_at_confirmation};
+type SalesReturn = SchemaValue<'SalesReturn'>;
+type ReturnLine = SchemaValue<'ReturnLineRead'>;
+type ReturnHeader = Omit<SalesReturn,'returnAmount'|'costCreditAmount'|'lines'|'confirmedAt'> & {confirmedAt:Date};
+
+// Fetch the page as a set. Names come from the exact source revision, including before a line split.
+async function readReturns(sql:Sql,ids:string[]):Promise<SalesReturn[]>{
+ if(!ids.length)return [];
+ const headers=await sql.query<ReturnHeader>(`
+  SELECT r.id,r.return_no AS "returnNo",r.order_id AS "orderId",r.source_revision_id AS "sourceRevisionId",
+   o.version::float8 AS "orderVersion",r.version::float8 AS version,r.status,r.confirmed_at AS "confirmedAt",r.reason,
+   r.customer_id_at_confirmation AS "customerIdAtConfirmation",r.customer_name_at_confirmation AS "customerNameAtConfirmation",
+   COALESCE((SELECT sum(amount) FROM cash_events WHERE related_return_id=r.id AND kind='refund' AND status='active'),0.00) AS "refundedAmount"
+  FROM sales_returns r JOIN sales_orders o ON o.id=r.order_id
+  WHERE r.id=ANY($1::uuid[]) ORDER BY array_position($1::uuid[],r.id)`,[ids]);
+ const rows=await sql.query<ReturnLine & {returnId:string}>(`
+  SELECT l.return_id AS "returnId",l.id,l.order_line_id AS "lineId",l.quantity_base::float8 AS "quantityBase",
+   l.return_amount AS "returnAmount",l.cost_credit_amount AS "costCreditAmount",
+   l.restock_disposition AS "restockDisposition",l.restocked_quantity_base::float8 AS "restockedQuantityBase",
+   v.snapshot->>'productName' AS "productName",v.snapshot->>'unitName' AS "unitName",
+   v.snapshot->>'warehouseName' AS "warehouseName",
+   jsonb_agg(jsonb_build_object(
+    'id',a.id,'saleAllocationId',s.id,'batchId',s.batch_id,'warehouseId',b.warehouse_id,
+    'quantityBase',a.quantity_base,'returnAmount',a.return_amount::text,
+    'costCreditAmount',a.cost_credit_amount::text,'restockedQuantityBase',a.restocked_quantity_base
+   ) ORDER BY a.id) AS allocations
+  FROM return_lines l JOIN revision_lines v ON v.id=l.source_revision_line_id
+  JOIN return_allocations a ON a.return_line_id=l.id
+  JOIN sale_allocations s ON s.id=a.sale_allocation_id JOIN inventory_batches b ON b.id=s.batch_id
+  WHERE l.return_id=ANY($1::uuid[]) GROUP BY l.id,v.id ORDER BY v.position`,[ids]);
+ const byReturn=new Map<string,ReturnLine[]>();
+ for(const {returnId,...line} of rows.rows){
+  const lines=byReturn.get(returnId)??[];lines.push(line);byReturn.set(returnId,lines);
+ }
+ return headers.rows.map(header=>{
+  const lines=byReturn.get(header.id)??[];
+  return {...header,confirmedAt:timestamp(header.confirmedAt),lines,
+   returnAmount:money(sum(lines.map(line=>cents(line.returnAmount)))),
+   costCreditAmount:money(sum(lines.map(line=>cents(line.costCreditAmount))))};
+ });
 }
+
+export async function getReturn(sql:Sql,id:string):Promise<SalesReturn>{
+ const [record]=await readReturns(sql,[id]);
+ return record??fail('NOT_FOUND','退货不存在',404);
+}
+
+function checkReturnLines(lines:PreparedLine[],input:SchemaValue<'ReturnInput'>,actualVersion:number){
+ const byId=new Map(lines.map(line=>[line.dto.id,line]));
+ const seen=new Set<string>(),invalid:string[]=[],exceeded:string[]=[];
+ for(const {lineId,quantityBase} of input.lines){
+  if(seen.has(lineId))fail('INVALID_REQUEST','退货明细不能重复',400);
+  seen.add(lineId);
+  const line=byId.get(lineId);
+  if(!line||line.dto.readOnly)invalid.push(lineId);
+  else if(quantityBase>returnableQuantity(line.dto))exceeded.push(lineId);
+ }
+ // Even when a concurrent return advanced the version, identify every exhausted source.
+ const relatedIds=[...invalid,...exceeded];
+ if(exceeded.length)throw new AppError('RETURN_EXCEEDS_SOURCE',422,'退货数量超过剩余可退数量，请刷新',{relatedIds});
+ if(input.expectedVersion!==actualVersion)throw new AppError('VERSION_CONFLICT',409,'订单已变化，请刷新',{
+  expectedVersion:input.expectedVersion,actualVersion,...(invalid.length?{relatedIds}:{})
+ });
+ if(invalid.length)throw new AppError('RELATED_RECORD_CONFLICT',409,'退货必须选择当前可退原行',{relatedIds});
+ return byId;
+}
+
 export async function confirmReturn(context:OperationContext,orderId:string,input:SchemaValue<'ReturnInput'>,finance:FinancePort):Promise<SchemaValue<'SalesReturn'>>{
- const order=await lockOrder(context.client,orderId,input.expectedVersion);requireState(order,'confirmed');
- const lines=await loadLines(context.client,order.current_revision_id);const header=await orderHeader(context.client,order.current_revision_id);
+ const order=await lockOrder(context.client,orderId);requireState(order,'confirmed');
+ const lines=checkReturnLines(await loadLines(context.client,order.current_revision_id),input,Number(order.version));
+ const header=await orderHeader(context.client,order.current_revision_id);
  await finance.lockAccounts(context.client,[order.customer_id]);
  const all=await sources(context.client,orderId,true);const id=randomUUID();
  const record=(await context.client.query(`INSERT INTO sales_returns(id,return_no,order_id,source_revision_id,customer_id_at_confirmation,customer_name_at_confirmation,operation_id,reason) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING confirmed_at`,[id,`R-${id}`,orderId,order.current_revision_id,order.customer_id,header.deliverySnapshot.customerName,context.operationId,input.reason])).rows[0]!;
- const seen=new Set<string>();let credit=0n;
+ let credit=0n;
  for(const requested of input.lines){
-  if(seen.has(requested.lineId))fail('INVALID_REQUEST','退货明细不能重复',400);seen.add(requested.lineId);
-  const line=lines.find(l=>l.dto.id===requested.lineId);if(!line||line.dto.readOnly)fail('RELATED_RECORD_CONFLICT','退货必须选择当前可退原行');
-  if(requested.quantityBase>line.dto.quantityBase-line.dto.returnedQuantityBase)fail('RETURN_EXCEEDS_SOURCE','退货数量超过剩余可退数量',422);
+  const line=lines.get(requested.lineId)!;
   const {net,subtotal,discount}=returnAmounts({quantity:BigInt(line.dto.quantityBase),subtotal:cents(line.dto.subtotalAmount),net:cents(line.dto.netAmount),returnedQuantity:BigInt(line.dto.returnedQuantityBase),returnedSubtotal:cents(line.returnedSubtotal),returnedNet:cents(line.returnedNet)},BigInt(requested.quantityBase));
-  const chosen=selectForLine(line,all,requested.quantityBase,requested.allocationSelections);let allocatedQuantity=0n;let allocatedAmount=0n;const lineId=randomUUID();let cost=0n;
+  let chosen;
+  try{chosen=selectForLine(line,all,requested.quantityBase,requested.allocationSelections);}
+  catch(error){
+   if(error instanceof AppError)throw new AppError(error.code,error.status,error.message,{relatedIds:[requested.lineId]});
+   throw error;
+  }
+  let allocatedQuantity=0n;let allocatedAmount=0n;const lineId=randomUUID();let cost=0n;
   const allocationRecords=[];
   for(const choice of chosen){
    const netShare=allocateFromSource({quantity:BigInt(requested.quantityBase),amount:net,allocatedQuantity,allocatedAmount},BigInt(choice.quantityBase));allocatedQuantity=netShare.source.allocatedQuantity;allocatedAmount=netShare.source.allocatedAmount;
@@ -77,8 +141,17 @@ export async function recordRestock(context:OperationContext,id:string,input:Sch
 }
 export async function listOrderReturns(sql:Sql,orderId:string,options:{limit?:number;cursor?:string}={}):Promise<SchemaValue<'ReturnPage'>>{
  const limit=options.limit??50;let after:string|null=null;
- if(options.cursor){try{const parsed=JSON.parse(Buffer.from(options.cursor,'base64url').toString());if(parsed[0]!==orderId||!/^\w{8}-\w{4}-\w{4}-\w{4}-\w{12}$/.test(parsed[1]))throw new Error();after=parsed[1];}catch{fail('INVALID_REQUEST','退货分页游标无效',400);}}
- const rows=(await sql.query('SELECT id FROM sales_returns WHERE order_id=$1 AND ($2::uuid IS NULL OR id>$2) ORDER BY id LIMIT $3',[orderId,after,limit+1])).rows;
- const items=[];for(const row of rows.slice(0,limit))items.push(await getReturn(sql,row.id));
+ if(options.cursor){
+  try{
+   const parsed:unknown=JSON.parse(Buffer.from(options.cursor,'base64url').toString());
+   if(!Array.isArray(parsed)||parsed.length!==2||parsed[0]!==orderId||!validateSchema('Id',parsed[1]))throw new Error();
+   after=parsed[1];
+  }catch{fail('INVALID_REQUEST','退货分页游标无效',400);}
+ }
+ const {rows}=await sql.query<{id:string}>(`
+  SELECT id FROM sales_returns WHERE order_id=$1 AND ($2::uuid IS NULL OR
+   (confirmed_at,id)<(SELECT confirmed_at,id FROM sales_returns WHERE order_id=$1 AND id=$2))
+  ORDER BY confirmed_at DESC,id DESC LIMIT $3`,[orderId,after,limit+1]);
+ const items=await readReturns(sql,rows.slice(0,limit).map(row=>row.id));
  return{items,nextCursor:rows.length>limit?Buffer.from(JSON.stringify([orderId,items.at(-1)!.id])).toString('base64url'):null,asOf:new Date().toISOString()};
 }

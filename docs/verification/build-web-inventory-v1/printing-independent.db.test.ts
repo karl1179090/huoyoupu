@@ -35,7 +35,17 @@ test('independent printing: template history, role projection, current-revision 
   const downgrade=await f.app.inject({method:'PATCH',url:`/api/v1/users/${manager.user.id}`,headers:writeHeaders(admin),payload:{expectedVersion:manager.user.version,role:'employee'}});assert.equal(downgrade.statusCode,200,downgrade.body);
   const prohibitedReplay=await f.app.inject({method:'PATCH',url:`/api/v1/print-jobs/${jobs[2]!.id}/status`,headers:writeHeaders(manager,statusKey),payload:statusPayload});assert.equal(prohibitedReplay.statusCode,403,prohibitedReplay.body);assert.equal(prohibitedReplay.headers['idempotency-replayed'],undefined);
   await write(`/api/v1/print-jobs/${jobs[2]!.id}/status`,{status:'user_confirmed',note:'人工确认'},200,worker);assert.equal((await get(`/api/v1/orders/${order.id}`,worker)).currentRevisionPrintStatus,'user_confirmed');
-  const after=parseSchema('OrderAdmin',await get(`/api/v1/orders/${order.id}`));assert.deepEqual({...after,currentRevisionPrintStatus:order.currentRevisionPrintStatus},{...order,accountChanges:[]});assert.deepEqual((await f.pool.query('SELECT product_id,warehouse_id,quantity_base,cost_amount,version FROM stock_balances ORDER BY warehouse_id')).rows,inventory);assert.deepEqual((await f.pool.query('SELECT * FROM customer_ledger_entries ORDER BY id')).rows,ledger);
+  const after=parseSchema('OrderAdmin',await get(`/api/v1/orders/${order.id}`));
+  const lastConfirmation = await f.pool.query<{at: Date}>(`
+    SELECT max(e.recorded_at) AS at
+    FROM print_job_status_events e JOIN print_jobs j ON j.id=e.job_id
+    WHERE j.order_id=$1 AND e.new_status='user_confirmed'`, [order.id]);
+  assert.equal(order.printSummary?.status, 'unprinted');
+  assert.deepEqual(after.printSummary, {
+    status: 'printed', confirmedCount: 1, lastAttemptStatus: 'user_confirmed',
+    lastConfirmedAt: lastConfirmation.rows[0]!.at.toISOString()
+  });
+  assert.deepEqual({...after, printSummary: order.printSummary, currentRevisionPrintStatus: order.currentRevisionPrintStatus},{...order,accountChanges:[]});assert.deepEqual((await f.pool.query('SELECT product_id,warehouse_id,quantity_base,cost_amount,version FROM stock_balances ORDER BY warehouse_id')).rows,inventory);assert.deepEqual((await f.pool.query('SELECT * FROM customer_ledger_entries ORDER BY id')).rows,ledger);
   const revised=parseSchema('OrderAdmin',(await write(`/api/v1/orders/${order.id}/revisions`,{expectedVersion:order.version,reason:'打印后改价',lineChanges:[{op:'set',lineId:order.lines[0]!.id,unitPrice:'2'}]})).json());assert.equal(revised.currentRevisionPrintStatus,'not_requested');assert.equal(revised.totalAmount,'33.00');
   const history=parseSchema('PrintData',await get(dataUrl,worker));assert.equal(history.isCurrentOrderRevision,false);assert.equal(history.order.totalAmount,'32.00');assert.equal(history.templateVersionId,old.id);absentCosts(history);
   const oldJob=parseSchema('PrintJob',(await write(`/api/v1/orders/${order.id}/print-jobs`,{orderRevisionId:order.revisionId,templateVersionId:old.id,clientPlatform:'desktop_web'},201,worker)).json());await write(`/api/v1/print-jobs/${oldJob.id}/status`,{status:'user_confirmed',note:'重打旧版'},200,admin);assert.equal((await get(`/api/v1/orders/${order.id}`,worker)).currentRevisionPrintStatus,'not_requested');

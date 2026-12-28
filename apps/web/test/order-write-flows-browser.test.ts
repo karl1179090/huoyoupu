@@ -643,11 +643,12 @@ describe('12.3/12.4 order write-flow boundaries on an isolated PG+HTTP fixture',
       await loginAsAdmin(page, fixture.admin);
       await navigateTo(page, sourceOrder.orderId);
       await page.locator('text=已确认').first().waitFor({ state: 'visible', timeout: 20000 });
-      await page.click('button:has-text("作废订单")');
+      await page.getByRole('button', { name: /更多/ }).click();
+      await page.getByRole('menuitem', { name: '作废订单' }).click();
       await page.locator('text=作废未配送订单').first().waitFor({ state: 'visible', timeout: 20000 });
       await page.locator('text=作废将自动回补未配送的库存锁定量').first().waitFor({ state: 'visible' });
       await page.locator('input[placeholder="请输入作废原因..."]').fill('12.4 未配送真实UI作废验证');
-      await page.locator('.modal-footer button:has-text("确认作废")').click();
+      await page.locator('.ant-modal-footer button:has-text("确认作废")').click();
       // The void is a real server write; wait for it before checking stock/receivable.
       await pollUntil(
         'UI void of the undelivered order',

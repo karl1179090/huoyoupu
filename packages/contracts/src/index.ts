@@ -70,13 +70,13 @@ export function parseSchema<N extends SchemaName>(name: N, value: unknown): Sche
   return value;
 }
 
-export type OrderResponseKind = 'detail' | 'page' | 'revision' | 'revisions';
+export type OrderResponseKind = 'detail' | 'page' | 'lines' | 'revision' | 'revisions';
 type OrderResponseNames = {
-  admin: { detail: 'OrderAdmin'; page: 'OrderPageAdmin'; revision: 'OrderAdmin'; revisions: 'OrderRevisionPage' };
-  employee: { detail: 'OrderPublic'; page: 'OrderPagePublic'; revision: 'OrderPublic'; revisions: 'OrderRevisionPage' };
+  admin: { detail: 'OrderAdmin'; page: 'OrderPageAdmin'; lines: 'OrderLinePageAdmin'; revision: 'OrderAdmin'; revisions: 'OrderRevisionPage' };
+  employee: { detail: 'OrderPublic'; page: 'OrderPagePublic'; lines: 'OrderLinePagePublic'; revision: 'OrderPublic'; revisions: 'OrderRevisionPage' };
 };
 export type OrderResponse<R extends Role, K extends OrderResponseKind> = Schemas[OrderResponseNames[R][K]];
-const orderOperations = { detail: 'getOrder', page: 'listOrders', revision: 'getOrderRevision', revisions: 'listOrderRevisions' } as const;
+const orderOperations = { detail: 'getOrder', page: 'listOrders', lines: 'listOrderLines', revision: 'getOrderRevision', revisions: 'listOrderRevisions' } as const;
 
 export function orderResponseSchema<R extends Role, K extends OrderResponseKind>(role: R, kind: K): OrderResponseNames[R][K] {
   if (role !== 'admin' && role !== 'employee') throw new Error('Unknown role');
@@ -127,6 +127,7 @@ type Operation = {
   requestBody?: { required?: boolean; content: Record<string, { schema: AnySchema }> };
   responses: Record<string, Response>;
   'x-response-schema-by-role'?: Record<Role, string>;
+  'x-exclusive-query'?: string[];
   'x-roles': (Role | 'public')[];
 };
 const operationMap = new Map<OperationId, Operation>();
@@ -145,6 +146,9 @@ for (const pathItem of Object.values(document.paths)) {
     for (const [location, field] of [['path', 'path'], ['query', 'query'], ['header', 'headers']] as const) {
       const params = (operation.parameters ?? []).map(parameter => '$ref' in parameter ? (document.components.parameters as Record<string, Parameter>)[parameter.$ref.split('/').at(-1)!]! : parameter).filter(parameter => parameter.in === location);
       properties[field] = { type: 'object', properties: Object.fromEntries(params.map(parameter => [parameter.name, parameter.schema])), required: params.filter(parameter => parameter.required).map(parameter => parameter.name), additionalProperties: false };
+      if (location === 'query' && operation['x-exclusive-query']) {
+        Object.assign(properties[field] as object, { not: { required: operation['x-exclusive-query'] } });
+      }
       if (params.some(parameter => parameter.required)) required.push(field);
     }
     if (operation.requestBody) {
@@ -187,7 +191,8 @@ type ResponseBody<O extends OperationId, S extends number> = S extends keyof ope
   : never;
 export type OperationResponse<O extends OperationId, S extends number, R extends Role | 'public'> = S extends 200
   ? O extends 'getOrder' | 'getOrderRevision' ? R extends Role ? OrderResponse<R, 'detail'> : never
-    : O extends 'listOrders' ? R extends Role ? OrderResponse<R, 'page'> : never : ResponseBody<O, S>
+    : O extends 'listOrders' ? R extends Role ? OrderResponse<R, 'page'> : never
+      : O extends 'listOrderLines' ? R extends Role ? OrderResponse<R, 'lines'> : never : ResponseBody<O, S>
   : ResponseBody<O, S>;
 export function parseOperationResponse<O extends OperationId, S extends number, R extends Role | 'public'>(operationId: O, status: S, role: R, value: unknown): OperationResponse<O, S, R> {
   const operation = operationMap.get(operationId);

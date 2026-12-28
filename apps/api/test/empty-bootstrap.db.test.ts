@@ -4,7 +4,7 @@ import {spawn, type ChildProcess} from 'node:child_process';
 import {once} from 'node:events';
 import {randomBytes, randomUUID} from 'node:crypto';
 import {existsSync} from 'node:fs';
-import {mkdtemp, writeFile, chmod, rm, lstat} from 'node:fs/promises';
+import {mkdtemp, writeFile, chmod, rm, lstat, readdir} from 'node:fs/promises';
 import {createServer} from 'node:net';
 import {join} from 'node:path';
 import {createTestDatabase} from '@huoyoupu/database/testing';
@@ -96,9 +96,12 @@ test('real migrate/admin CLI and TCP restarts preserve empty business initializa
   try {
     assert.deepEqual(await counts(), {}, 'Brand-new random database before migrations');
     const migrated = await run(process.execPath, ['infra/runtime.mjs', 'migrate']); assert.equal(migrated.code, 0);
-    const applied = JSON.parse(migrated.stdout).applied as string[]; assert.equal(applied.length, 8);
+    const applied = JSON.parse(migrated.stdout).applied as string[];
+    const migrations = (await readdir(new URL('../../../packages/database/migrations/', import.meta.url)))
+      .filter(file => file.endsWith('.sql')).sort();
+    assert.deepEqual(applied, migrations);
     const afterMigration = await counts();
-    for (const [name, count] of Object.entries(afterMigration)) assert.equal(count, name === 'schema_migrations' ? 8 : name === 'company_profiles' ? 1 : 0, name);
+    for (const [name, count] of Object.entries(afterMigration)) assert.equal(count, name === 'schema_migrations' ? migrations.length : name === 'company_profiles' ? 1 : 0, name);
     const companyRow = (await database.pool.query('SELECT name,phone,address,default_template_id,version FROM company_profiles')).rows[0];
     assert.deepEqual(companyRow, {name: '', phone: '', address: '', default_template_id: null, version: '1'});
     const initialized = await run('npm', ['run', 'admin:init']); assert.equal(initialized.code, 0, 'Actual admin:init CLI');

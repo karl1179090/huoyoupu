@@ -4,14 +4,16 @@ import {openapiDocument,parseOperationRequest,parseOperationResponse,projectOrde
 import {appendAudit} from '../../lib/audit.js';
 import type {ApiDependencies,OperationContext} from '../../lib/security.js';
 import type {FinancePort} from '../finance/port.js';
+import {settleOrder} from '../finance/order-settlement.js';
 import {createDraft,patchDraft,updateDelivery} from './drafts.js';
 import {confirmOrder} from './confirm.js';
-import {fail,getOrder} from './model.js';
+import {fail,getOrder,type Sql} from './model.js';
+import {listOrderOperations} from './operations.js';
 import {quoteNewOrder,quoteRevision} from './quote.js';
 import {voidOrder} from './void.js';
 import {confirmReturn,getReturn,listOrderReturns,recordRestock} from './returns.js';
 import {reviseOrder} from './revisions.js';
-import {listOrders,listRevisions} from './reads.js';
+import {listOrders,listOrderLines,listRevisions} from './reads.js';
 export {historicalPrice} from './reads.js';
 
 type Route={operationId:OperationId;method:string;url:string;parameters:unknown[]};
@@ -20,7 +22,10 @@ for(const [path,item]of Object.entries(openapiDocument.paths))for(const [method,
  const operation=value as unknown as {operationId?:OperationId;parameters?:unknown[]};if(operation.operationId)routes.push({operationId:operation.operationId,method:method.toUpperCase(),url:`/api/v1${path.replace(/\{([^}]+)\}/g,':$1')}`,parameters:operation.parameters??[]});
 }
 function input<O extends OperationId>(route:Route,request:FastifyRequest):OperationRequest<O>{
- const query={...request.query as Record<string,unknown>};if(typeof query.limit==='string'&&/^[1-9][0-9]*$/.test(query.limit))query.limit=Number(query.limit);
+ const query={...request.query as Record<string,unknown>};
+ for(const field of ['limit','page']){
+  const value=query[field];if(typeof value==='string'&&/^[1-9][0-9]*$/.test(value))query[field]=Number(value);
+ }
  const headers:Record<string,unknown>={};
  for(const entry of route.parameters){const parameter=entry as {$ref?:string;name?:string;in?:string};const p=parameter.$ref?(openapiDocument.components.parameters as Record<string,{name:string;in:string}>)[parameter.$ref.split('/').at(-1)!]!:parameter;if(p.in==='header'&&p.name&&request.headers[p.name.toLowerCase()]!==undefined)headers[p.name]=request.headers[p.name.toLowerCase()];}
  return parseOperationRequest(route.operationId as O,{path:request.params??{},query,headers,...(request.body===undefined?{}:{body:request.body})});
@@ -40,18 +45,27 @@ export function registerSales(app:FastifyInstance,dependencies:ApiDependencies,o
   }});
  }
  function read<O extends OperationId>(id:O,handler:(request:OperationRequest<O>,role:'admin'|'employee')=>Promise<unknown>):void{
-  const route=routes.find(route=>route.operationId===id)!;app.get(route.url,async request=>{const actor=['listOrderReturns','getReturn'].includes(id)?await dependencies.security.requireAdmin(request):await dependencies.security.requireUser(request);const body=await handler(input<O>(route,request),actor.role);return parseOperationResponse(id,200,actor.role,body);});
+  const route=routes.find(route=>route.operationId===id)!;app.get(route.url,async request=>{const actor=['listOrderReturns','getReturn','listOrderOperations'].includes(id)?await dependencies.security.requireAdmin(request):await dependencies.security.requireUser(request);const body=await handler(input<O>(route,request),actor.role);return parseOperationResponse(id,200,actor.role,body);});
  }
- read('listOrders',(request,role)=>listOrders(dependencies.pool,role,request.query));
- read('getOrder',async(request,role)=>projectOrderResponse(role,'detail',await getOrder(dependencies.pool,request.path!.orderId)));
- read('getOrderRevision',async(request,role)=>projectOrderResponse(role,'revision',await getOrder(dependencies.pool,request.path!.orderId,request.path!.revisionId)));
+ function snapshot<T>(work:(sql:Sql)=>Promise<T>){
+  return withTransaction(dependencies.pool,async client=>{
+   await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
+   return work(client);
+  });
+ }
+ read('listOrders',(request,role)=>snapshot(sql=>listOrders(sql,role,request.query)));
+ read('listOrderLines',(request,role)=>snapshot(sql=>listOrderLines(sql,role,request.query)));
+ read('getOrder',(request,role)=>snapshot(async sql=>projectOrderResponse(role,'detail',await getOrder(sql,request.path!.orderId))));
+ read('getOrderRevision',(request,role)=>snapshot(async sql=>projectOrderResponse(role,'revision',await getOrder(sql,request.path!.orderId,request.path!.revisionId))));
  read('listOrderRevisions',(request)=>listRevisions(dependencies.pool,request.path!.orderId,request.query));
  write('createOrderDraft',201,(context,request)=>createDraft(context,request.body!));
  write('updateOrderDraft',200,(context,request)=>patchDraft(context,request.path!.orderId,request.body!));
  write('setDeliveryStatus',200,(context,request)=>updateDelivery(context,request.path!.orderId,request.body!));
  write('confirmOrder',200,(context,request)=>confirmOrder(context,request.path!.orderId,request.body!.expectedVersion,finance(),request.body!.settlement));
- read('getReturn',request=>getReturn(dependencies.pool,request.path!.returnId));
- read('listOrderReturns',request=>listOrderReturns(dependencies.pool,request.path!.orderId,request.query));
+ write('settleOrder',201,(context,request)=>settleOrder(context,request.path!.orderId,request.body!));
+ read('getReturn',request=>snapshot(sql=>getReturn(sql,request.path!.returnId)));
+ read('listOrderReturns',request=>snapshot(sql=>listOrderReturns(sql,request.path!.orderId,request.query)));
+ read('listOrderOperations',request=>snapshot(sql=>listOrderOperations(sql,request.path!.orderId,request.query)));
  write('confirmReturn',201,(context,request)=>confirmReturn(context,request.path!.orderId,request.body!,finance()));
  write('recordRestock',201,(context,request)=>recordRestock(context,request.path!.returnId,request.body!));
  write('voidOrder',200,(context,request)=>voidOrder(context,request.path!.orderId,request.body!,finance()));

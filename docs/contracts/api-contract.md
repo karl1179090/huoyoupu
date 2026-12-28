@@ -43,6 +43,31 @@
 
 完整字段、空值和数组上限以机器契约为准。商品与单位单价/成本不强制为整数；首版“整数数量”不等于“整数金额”。
 
+## 查单、结算和退货
+
+### 两种查询
+
+| 调用示例 | 返回口径 |
+| --- | --- |
+| `GET /orders?limit=50&q=样例&cursor=opaque` | 旧客户端继续使用上一页的 `nextCursor`，此处 `opaque` 仅作占位 |
+| `GET /orders?page=1&limit=20&status=confirmed&paymentStatus=partial` | 管理员查询部分结清的整单。仓库只需命中一行，返回整单金额和全部仓库 |
+| `GET /order-lines?page=2&limit=20&product=00102&printStatus=unprinted` | 在当前版本按商品名称或编码查未打印明细。仅返回匹配仓库和商品的行，也可用 `productId` 精确选商品 |
+
+两种视图共用 `customerId`、`warehouseId`、`customerName`、`warehouseName`、`orderNo`、`q`、`status`、`printStatus`、`from`、`to`。客户名称（最多 200 字）和仓库名称（最多 100 字）模糊匹配订单和商品行的名称快照。员工无需读取客户或仓库档案即可按名称查单。仓库条件命中任一行即返回整单，商品明细只返回命中行。
+
+例如上海 12 月 28 日传 `2026-12-28T00:00:00+08:00` 至 `2026-12-29T00:00:00+08:00`，URL 中加号编码为 `%2B`。业务时间 `businessAt` 按确认时间倒序，草稿使用创建时间，`dateSource` 分别为 `confirmed` 和 `created`。时间相同按订单 ID 和行序稳定排序。
+
+页码从 1 开始，沿用 `limit`。订单不可同时传 `cursor` 与 `page`，由 `x-exclusive-query` 和共享校验器约束。商品明细只用页码。页码响应返回 `page / limit / total / totals / items / asOf`，订单页保留 `nextCursor`。同一快照下先过滤再分页，`total` 为全部命中单数或行数，`totals.totalAmount` 仅加总已确认单的原成交额或命中行分摊后净额，`totals.returnAmount` 单列退货冲减。无结果时数量和合计都为零。管理员整单页另有应收、实收、抵扣、未收合计。商品行页只合计行金额，不重复加总整单核销。
+
+订单详情的 `customerPhone` 和 `issuerName` 分别为客户电话与首次确认人，配送电话仍取 `deliverySnapshot`。明细 `productCode` 保留前导零。历史缺失快照返回 null。旧响应可省略这些新增字段、分页统计和 `printSummary`。打印摘要按跨版本有效人工确认计数，当前版本已确认是 `printed`，仅旧版确认是 `reprint_required`，从未确认是 `unprinted`。未打印筛选同时包含待重打，最近一次尝试 `lastAttemptStatus` 单独展示。
+
+### 管理员查询与定向收款
+
+- 两种视图的 `paymentStatus` 为 `unpaid / partial / settled`，零应收算已结清。管理员行内 `settlement` 取当前整单口径，草稿和作废单为 null 且不参与收款筛选。员工传资金筛选或访问以下接口返回 403，公开 DTO 不含资金、成本、毛利和内部操作记录。
+- `GET /orders/{orderId}/settlement` 返回当前订单和账户版本、客户、`summary`、可抵扣上限 `availableBalance` 及 `records`。当前应收为销售与退货账项净额。当前未收取应收减有效实收及抵扣后的非负值。记录中 `receiptAmount` 为来源收款总额，`amount` 为本单本次分配或释放金额，`fundType` 区分新收与已有余额，`atConfirmation` 区分开单和后续，`reversesAllocationId` 关联释放来源，`reversed` 标记原收款已冲正。无现金来源的余额记录允许收款标识、金额和实际收款时间为 null。历史版本不显示为当时的结算。
+- `POST /orders/{orderId}/settlements` 同时提交 `expectedVersion / expectedAccountVersion / customerId / receiptAmount / balanceAmount / method` 及可选 `note`，附 CSRF 与幂等键。先定向抵扣余额，再定向收款，仅对本单生效。两项金额都非负且合计大于零，不超过当前未收。抵扣还受净余额和可分配原资金限制。成功返回 201 和更新后的 `OrderSettlementDetail`。客户或版本变化、金额越界时整次回滚。版本冲突用 409 和 `details.expectedVersion / actualVersion`。
+- `GET /orders/{orderId}/operations` 按游标分页，仅返回操作标识、动作、操作者和时间，排除原始审计快照。`GET /orders/{orderId}/returns` 返回原退货原因和商品、单位、仓库等来源信息。当前订单管理明细提供剩余可退基础量 `returnableQuantityBase` 和已退净额 `returnedNetAmount`。超退返回 422 和 `RETURN_EXCEEDS_SOURCE`，`details.relatedIds` 标识冲突行。
+
 ## 关键写入流程与保护条件
 
 ### 销售确认与修改
@@ -71,6 +96,20 @@
 - `inventory` 是截止时点库存，`customer_balances` 是截止时点账户；现金和损失为期间发生。报表结果 ID 与来源版本绑定，后续分页及 sources 沿用同一快照；过期明确返回 410，不自动转为新数据。
 - 打印数据 GET 没有记账；用户点击打印时登记 print-job，再调用系统打印。人工取消/确认或客户端错误只改打印日志。非管理员只能填写自己发起的状态，管理员可管理记录。
 - 打印需给明确订单及模板版本；GET 默认当前订单和默认模板，响应给出确定版本。旧版打印记录不能标记新版已请求，浏览器回调不能标记物理出纸成功。
+- 单张 `createPrintJob` 使用预览的 `order.revisionId` 作为 `orderRevisionId`，允许明确选择历史版本。新客户端同时提交 `expectedVersion`（预览时的 `order.version`）和布尔值 `reprintConfirmed`（已提示且用户确认重打时才为 true）。服务端锁定订单后核对版本，若预览后改单则返回 409，需刷新预览。旧客户端可省略版本，首次打印可省略重打确认。幂等重放时只恢复任务，不再次调用系统打印。
+
+#### 出货单配置和数据
+
+- `PrintConfig.layout` 可选 `standard` 或 `dispatch`，省略时保留旧版解释和默认模板。字号 `fontSizePt` 为 6–36 pt。纸张保留统一 `marginMm`，设置 `marginsMm` 时必须同时提供 `top/right/bottom/left`，各为 0–50 mm，覆盖统一边距。可用尺寸按方向换算后再扣四边，列宽合计和最小行高由服务端复核。
+- 240 × 93 mm 出货单用 `custom` 横向纸，统一边距 0，四边下 2、其余 0，最小行高 6 mm。默认列依次为 `lineNo/productCode/productName/quantity/unitName/specification/unitPrice/netAmount/remark`，宽度依次为 10、26、60、10、12、13、18、22、40 mm。`showRemark` 控制整单备注，`footerFields` 允许客户签名、配送签名、开单人、商行电话。
+- `PrintData.order` 对所有角色均为 `OrderPublic`。单头 `customerPhone` 取客户电话快照，`phone` 取配送电话。`issuerName` 为首次确认人，`productCode` 是保留前导零的字符串。历史缺失值留空。数量按销售行数量相加，历史拆分行数量为空时使用已标明单位的基础量。总价取分摊后的行净额，整单优惠及抹零只扣一次。禁止配置或返回内部资金、成本和毛利字段。
+
+#### 批量打印与结果恢复
+
+1. `previewPrintBatch` 为只读 POST，带 CSRF，按有序且去重的 `orderIds` 和同一 `templateVersionId` 一次预览 1–200 单，按原序返回含 `order.printSummary` 的 `PrintData`。预览不创建任务。发现已确认打印的单据先提示并获取确认。
+2. `createPrintBatch` 带 CSRF 和幂等键，提交 `templateVersionId`、`clientPlatform` 和按预览顺序排列的 `items`。每项传 `orderId`、`orderRevisionId`、`reprintConfirmed`。批次按订单 ID 检查重复并复核版本、确认状态、模板和重打风险。任一冲突则整批回滚，409 的 `details.relatedIds` 和提示指明冲突订单，刷新预览后再提交。
+3. 创建结果 `PrintBatch.jobs` 按原序返回，每项都有 `batchId` 和从 1 起的 `batchPosition`，单张省略这两个字段。新批次只调用一次系统打印。遇到 `Idempotency-Replayed:true` 或需从订单打印历史恢复时，由发起人或管理员调用 `getPrintBatch` 读取最新状态，不自动再次打印。
+4. 统一登记也按任务调用 `setPrintJobStatus`，每个任务使用独立幂等键，失败只重试未完成项。未确认无需提交。每个最终为 `user_confirmed` 的任务只计一次。`PrintSummary.confirmedCount` 和 `lastConfirmedAt` 跨版本汇总，当前版有确认即 `printed`，仅旧版有确认是 `reprint_required`，否则为 `unprinted`。未打印筛选包含待重打。`lastAttemptStatus` 单独显示最近一次尝试，保留原 `currentRevisionPrintStatus` 语义。补打取消不会抹去其他任务的确认记录。
 
 ### 报表查询组合
 
@@ -242,6 +281,9 @@
 | `GET /orders/{orderId}/print-jobs` | 管理员/员工 | — | 200 PrintJobPage |
 | `POST /orders/{orderId}/print-jobs` | 管理员/员工 | PrintJobInput | 201 PrintJob |
 | `PATCH /print-jobs/{printJobId}/status` | 管理员/员工 | PrintStatusInput | 200 PrintJob |
+| `POST /print-batches/preview` | 管理员/员工 | PrintBatchPreviewInput | 200 PrintBatchPreview |
+| `POST /print-batches` | 管理员/员工 | PrintBatchInput | 201 PrintBatch |
+| `GET /print-batches/{batchId}` | 管理员/发起人 | — | 200 PrintBatch |
 | `POST /reports/query` | 管理员 | ReportQuery | 200 ReportResult |
 | `GET /report-runs/{reportRunId}` | 管理员 | — | 200 ReportResult |
 | `GET /report-runs/{reportRunId}/sources` | 管理员 | — | 200 SourcePage |

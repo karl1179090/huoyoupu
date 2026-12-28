@@ -1,4 +1,4 @@
-import type { components } from '@huoyoupu/contracts';
+import type { components, OperationRequest } from '@huoyoupu/contracts';
 
 export type Schemas = components['schemas'];
 
@@ -55,6 +55,17 @@ export type OrderSummaryPublic = Schemas['OrderSummaryPublic'];
 export type OrderSummaryAny = OrderSummaryAdmin | OrderSummaryPublic;
 export type OrderPageAdmin = Schemas['OrderPageAdmin'];
 export type OrderPagePublic = Schemas['OrderPagePublic'];
+export type OrderQuery = NonNullable<OperationRequest<'listOrders'>['query']>;
+export type OrderLineQuery = NonNullable<OperationRequest<'listOrderLines'>['query']>;
+export type OrderLinePageAdmin = Schemas['OrderLinePageAdmin'];
+export type OrderLinePagePublic = Schemas['OrderLinePagePublic'];
+export type OrderLineRowAdmin = Schemas['OrderLineRowAdmin'];
+export type OrderLineRowPublic = Schemas['OrderLineRowPublic'];
+export type OrderOperationQuery = NonNullable<OperationRequest<'listOrderOperations'>['query']>;
+export type OrderOperationPage = Schemas['OrderOperationPage'];
+export type OrderOperation = Schemas['OrderOperation'];
+export type OrderTotalsAdmin = Schemas['OrderTotalsAdmin'];
+export type OrderTotalsPublic = Schemas['OrderTotalsPublic'];
 
 export type OrderLineAdmin = Schemas['OrderLineAdmin'];
 export type OrderLinePublic = Schemas['OrderLinePublic'];
@@ -84,6 +95,10 @@ export type Restock = Schemas['Restock'];
 export type RestockInput = Schemas['RestockInput'];
 
 // Finance & Settlements
+export type OrderSettlementInput = Schemas['OrderSettlementInput'];
+export type OrderSettlementDetail = Schemas['OrderSettlementDetail'];
+export type OrderSettlementSummary = Schemas['OrderSettlementSummary'];
+export type OrderSettlementRecord = Schemas['OrderSettlementRecord'];
 export type CustomerBalance = Schemas['CustomerBalance'];
 export type LedgerEntry = Schemas['LedgerEntry'];
 export type LedgerPage = Schemas['LedgerPage'];
@@ -113,6 +128,13 @@ export type PrintConfig = Schemas['PrintConfig'];
 export type PrintData = Schemas['PrintData'];
 export type PrintJob = Schemas['PrintJob'];
 export type PrintJobInput = Schemas['PrintJobInput'];
+export type PrintBatch = Schemas['PrintBatch'];
+export type PrintBatchInput = Schemas['PrintBatchInput'];
+export type PrintBatchPreview = Schemas['PrintBatchPreview'];
+export type PrintBatchPreviewInput = Schemas['PrintBatchPreviewInput'];
+export type PrintSummary = Schemas['PrintSummary'];
+export type PrintColumn = Schemas['PrintColumn'];
+export type PrintPaper = Schemas['PrintPaper'];
 export type PrintJobPage = Schemas['PrintJobPage'];
 export type PrintStatusInput = Schemas['PrintStatusInput'];
 export type Company = Schemas['Company'];

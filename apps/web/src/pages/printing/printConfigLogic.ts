@@ -10,23 +10,50 @@ export const ALLOWED_HEADER_FIELDS = [
   { field: 'orderNo', label: '订单编号' },
   { field: 'confirmedAt', label: '确认时间' },
   { field: 'customerName', label: '客户名称' },
+  { field: 'customerPhone', label: '客户电话' },
   { field: 'contactName', label: '联系人' },
-  { field: 'phone', label: '收货电话' },
+  { field: 'phone', label: '配送电话' },
   { field: 'deliveryAddress', label: '收货地址' },
 ] as const;
 
 export type HeaderFieldKey = (typeof ALLOWED_HEADER_FIELDS)[number]['field'];
 
-export const ALLOWED_COLUMN_FIELDS = [
-  { field: 'productName', label: '商品名称', defaultWidth: 45, defaultAlign: 'left' },
-  { field: 'specification', label: '规格型号', defaultWidth: 25, defaultAlign: 'left' },
-  { field: 'warehouseName', label: '发货仓', defaultWidth: 25, defaultAlign: 'left' },
-  { field: 'unitName', label: '销售单位', defaultWidth: 18, defaultAlign: 'center' },
-  { field: 'quantity', label: '数量', defaultWidth: 20, defaultAlign: 'right' },
-  { field: 'unitPrice', label: '单价(元)', defaultWidth: 22, defaultAlign: 'right' },
-  { field: 'netAmount', label: '金额(元)', defaultWidth: 25, defaultAlign: 'right' },
-  { field: 'remark', label: '行备注', defaultWidth: 20, defaultAlign: 'left' },
+export const ALLOWED_FOOTER_FIELDS = [
+  { field: 'customerSignature', label: '客户签名' },
+  { field: 'deliverySignature', label: '配送' },
+  { field: 'issuerName', label: '开单人' },
+  { field: 'companyPhone', label: '联系电话' },
 ] as const;
+
+export const ALLOWED_COLUMN_FIELDS = [
+  { field: 'lineNo', label: '序号', defaultWidth: 10, defaultAlign: 'center' },
+  { field: 'productCode', label: '商品编码', defaultWidth: 26, defaultAlign: 'left' },
+  { field: 'productName', label: '商品名称', defaultWidth: 60, defaultAlign: 'left' },
+  { field: 'quantity', label: '数量', defaultWidth: 10, defaultAlign: 'right' },
+  { field: 'unitName', label: '单位', defaultWidth: 12, defaultAlign: 'center' },
+  { field: 'specification', label: '规格', defaultWidth: 13, defaultAlign: 'center' },
+  { field: 'unitPrice', label: '单价', defaultWidth: 18, defaultAlign: 'right' },
+  { field: 'netAmount', label: '总价', defaultWidth: 22, defaultAlign: 'right' },
+  { field: 'remark', label: '备注', defaultWidth: 40, defaultAlign: 'left' },
+  { field: 'warehouseName', label: '发货仓库', defaultWidth: 24, defaultAlign: 'left' },
+] as const;
+
+export function makeColumn({field, label, defaultWidth, defaultAlign}: typeof ALLOWED_COLUMN_FIELDS[number]): PrintColumn {
+  return {field, label, widthMm: defaultWidth, align: defaultAlign};
+}
+
+export function getDispatchConfig(): PrintConfig {
+  return {
+    layout: 'dispatch', fontSizePt: 10, minRowHeightMm: 6, showRemark: true,
+    paper: {
+      size: 'custom', orientation: 'landscape', widthMm: 240, heightMm: 93,
+      marginMm: 0, marginsMm: { top: 0, right: 0, bottom: 2, left: 0 },
+    },
+    headerFields: ['customerName', 'customerPhone', 'confirmedAt', 'orderNo'],
+    footerFields: ALLOWED_FOOTER_FIELDS.map(item => item.field),
+    columns: ALLOWED_COLUMN_FIELDS.filter(column => column.field !== 'warehouseName').map(makeColumn),
+  };
+}
 
 export type ColumnFieldKey = (typeof ALLOWED_COLUMN_FIELDS)[number]['field'];
 
@@ -89,84 +116,90 @@ export function getPageSizeRule(paper: PrintPaper): string {
 
 export function getPrintableWidthMm(paper: PrintPaper): number {
   const { widthMm } = getPaperDimensions(paper);
-  const marginMm = typeof paper.marginMm === 'number' ? paper.marginMm : 10;
-  return Math.max(0, widthMm - marginMm * 2);
+  const {left, right} = paper.marginsMm ?? {left: paper.marginMm, right: paper.marginMm};
+  return Math.max(0, Number((widthMm - left - right).toFixed(10)));
 }
 
 export function getTotalColumnsWidthMm(columns: PrintColumn[]): number {
-  return columns.reduce((acc, col) => acc + (Number(col.widthMm) || 0), 0);
+  return Number(columns.reduce((acc, col) => acc + (col.widthMm || 0), 0).toFixed(10));
+}
+
+// Match the API's decimal comparison, including values entered in scientific notation.
+function exceeds(limit: number, parts: number[]): boolean {
+  if (![limit, ...parts].every(Number.isFinite)) return false;
+  const values = [limit, ...parts].map(value => {
+    const [mantissa, exponent = '0'] = String(value).split('e');
+    const [whole, fraction = ''] = mantissa!.split('.');
+    return {digits: BigInt(whole! + fraction), places: fraction.length - Number(exponent)};
+  });
+  const scale = Math.max(...values.map(value => value.places));
+  const [available, ...used] = values.map(({digits, places}) => digits * 10n ** BigInt(scale - places));
+  return used.reduce((sum, value) => sum + value, 0n) > available!;
 }
 
 export interface ValidationResult {
   valid: boolean;
   errors: string[];
+  canPreview: boolean;
 }
 
 export function validatePrintConfig(config: PrintConfig): ValidationResult {
   const errors: string[] = [];
-  const { paper, headerFields, columns, minRowHeightMm } = config;
-
-  if (!paper) {
-    errors.push('缺少纸张配置 (paper)');
-    return { valid: false, errors };
+  const { paper, headerFields, footerFields, columns, minRowHeightMm, fontSizePt } = config;
+  if (!paper) return { valid: false, errors: ['缺少纸张配置'], canPreview: false };
+  const within = (value: number | undefined, min: number, max: number) =>
+    value !== undefined && Number.isFinite(value) && value >= min && value <= max;
+  const {widthMm, heightMm} = getPaperDimensions(paper);
+  if (!['A4', 'A5', 'custom'].includes(paper.size) || !['portrait', 'landscape'].includes(paper.orientation)) {
+    errors.push('不支持的纸型或方向');
   }
-
-  // Check margin: 0 is completely legal!
-  if (typeof paper.marginMm !== 'number' || paper.marginMm < 0 || paper.marginMm > 50) {
-    errors.push('纸张边距 (marginMm) 必须在 0 到 50 mm 之间');
-  }
-
   if (paper.size === 'custom') {
-    if (typeof paper.widthMm !== 'number' || paper.widthMm < 50 || paper.widthMm > 420) {
-      errors.push('自定义纸张宽度 (widthMm) 必须在 50 到 420 mm 之间');
-    }
-    if (typeof paper.heightMm !== 'number' || paper.heightMm < 50 || paper.heightMm > 600) {
-      errors.push('自定义纸张高度 (heightMm) 必须在 50 到 600 mm 之间');
-    }
+    if (!within(paper.widthMm, 50, 420)) errors.push('自定义纸张宽度 (widthMm) 必须在 50 到 420 mm 之间');
+    if (!within(paper.heightMm, 50, 600)) errors.push('自定义纸张高度 (heightMm) 必须在 50 到 600 mm 之间');
+  } else if ((paper.widthMm !== undefined && paper.widthMm !== widthMm) ||
+             (paper.heightMm !== undefined && paper.heightMm !== heightMm)) {
+    errors.push('标准纸型的宽高与纸张方向不符');
   }
 
-  // Row height
-  if (typeof minRowHeightMm !== 'number' || minRowHeightMm < 3 || minRowHeightMm > 50) {
-    errors.push('最小行高 (minRowHeightMm) 必须在 3 到 50 mm 之间');
+  if (!within(paper.marginMm, 0, 50)) errors.push('统一边距 (marginMm) 必须在 0 到 50 mm 之间');
+  const {marginMm: m} = paper;
+  const {left, right, top, bottom} = paper.marginsMm ?? {left: m, right: m, top: m, bottom: m};
+  if (paper.marginsMm && ![left, right, top, bottom].every(side => within(side, 0, 50))) {
+    errors.push('四边边距均须填写，范围为 0 到 50 mm');
   }
+  if (!within(minRowHeightMm, 3, 50)) errors.push('最小行高 (minRowHeightMm) 必须在 3 到 50 mm 之间');
+  if (fontSizePt !== undefined && !within(fontSizePt, 6, 36)) errors.push('字号必须在 6 到 36 pt 之间');
+  if (exceeds(heightMm, [top, bottom, minRowHeightMm])) errors.push('扣除上下边距后可打印高度不足最小行高');
 
-  // Header whitelist
-  const allowedHeaderSet = new Set(ALLOWED_HEADER_FIELDS.map(f => f.field));
-  for (const hf of headerFields || []) {
-    if (!allowedHeaderSet.has(hf)) {
-      errors.push(`不支持的表头字段: ${hf}`);
-    }
+  if (!Array.isArray(headerFields) || headerFields.some(key => !ALLOWED_HEADER_FIELDS.some(f => f.field === key))) {
+    errors.push('含不支持的表头字段');
+  } else if (new Set(headerFields).size !== headerFields.length) errors.push('表头字段不能重复');
+  if (footerFields !== undefined) {
+    if (!Array.isArray(footerFields) || footerFields.some(key => !ALLOWED_FOOTER_FIELDS.some(f => f.field === key))) {
+      errors.push('含不支持的页脚字段');
+    } else if (new Set(footerFields).size !== footerFields.length) errors.push('页脚字段不能重复');
   }
-
-  // Columns whitelist & forbidden
-  if (!Array.isArray(columns) || columns.length === 0) {
+  if (!Array.isArray(columns) || !columns.length) {
     errors.push('打印表格必须至少配置一列');
-  } else {
-    const allowedColSet = new Set(ALLOWED_COLUMN_FIELDS.map(c => c.field));
-    for (const col of columns) {
-      if (FORBIDDEN_COLUMN_FIELDS.includes(col.field)) {
-        errors.push(`单据打印严禁包含成本与毛利字段: ${col.field}`);
-      } else if (!allowedColSet.has(col.field as ColumnFieldKey)) {
-        errors.push(`不支持的列字段: ${col.field}`);
-      }
-      if (typeof col.widthMm !== 'number' || col.widthMm <= 0) {
-        errors.push(`列「${col.label || col.field}」宽度必须大于 0 mm`);
-      }
+    return {valid: false, canPreview: false, errors};
+  }
+  if (new Set(columns.map(column => column.field)).size !== columns.length) errors.push('明细字段不能重复');
+  for (const column of columns) {
+    if (FORBIDDEN_COLUMN_FIELDS.includes(column.field)) errors.push('单据打印严禁包含成本与毛利字段');
+    else if (!ALLOWED_COLUMN_FIELDS.some(f => f.field === column.field)) errors.push('含不支持的明细字段');
+    if (!within(column.widthMm, 0, 400) || column.widthMm === 0) {
+      errors.push('列「' + (column.label || column.field) + '」宽度必须大于 0 且不超过 400 mm');
     }
-
-    const printableWidth = getPrintableWidthMm(paper);
-    const totalColsWidth = getTotalColumnsWidthMm(columns);
-    if (totalColsWidth > printableWidth) {
-      errors.push(
-        `列宽总和 (${totalColsWidth}mm) 超出可打印宽度 (${printableWidth}mm，纸宽减去左右边距)`
-      );
-    }
+    if (typeof column.label !== 'string' || [...column.label].length > 80) errors.push('列标题最多 80 个字符');
+    if (!['left', 'center', 'right'].includes(column.align)) errors.push('请选择有效的对齐方式');
   }
 
-  return {
-    valid: errors.length === 0,
-    errors,
-  };
+  // Show the actual overhang while still preventing a save.
+  const canPreview = errors.length === 0;
+  if (exceeds(widthMm, [left, right, ...columns.map(column => column.widthMm)])) {
+    errors.push('列宽总和 ' + getTotalColumnsWidthMm(columns) + ' mm 超出可打印宽度 ' + getPrintableWidthMm(paper) + ' mm');
+  }
+  return { valid: errors.length === 0, errors, canPreview };
 }
 
 export function getDefaultPrintConfig(): PrintConfig {

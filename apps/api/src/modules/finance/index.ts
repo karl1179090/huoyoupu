@@ -1,6 +1,8 @@
 import type {FastifyInstance,FastifyRequest} from 'fastify';
 import {openapiDocument,parseOperationRequest,parseOperationResponse,type OperationId,type OperationRequest} from '@huoyoupu/contracts';
 import type {ApiDependencies,OperationContext} from '../../lib/security.js';
+import {withTransaction} from '@huoyoupu/database';
+import {getOrderSettlement} from './order-settlement-read.js';
 import {readBalance,type Sql} from './core.js';
 import {applyBalance,getCash,recordCash,recordOpening,reverseCash} from './cash.js';
 import {listCash,listLedger} from './queries.js';
@@ -33,6 +35,10 @@ export function registerFinance(app:FastifyInstance,deps:ApiDependencies):void {
       if(result.replayed)reply.header('Idempotency-Replayed','true');return reply.code(result.status).send(result.body);
     });
   }
+  read('getOrderSettlement',(_,r)=>withTransaction(deps.pool,async client=>{
+    await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    return getOrderSettlement(client,r.path!.orderId);
+  }));
   read('getCustomerBalance',(sql,r)=>readBalance(sql,r.path!.customerId));
   read('getCustomerLedger',(sql,r)=>listLedger(sql,r.path!.customerId,r.query??{}));
   read('listCashEvents',(sql,r)=>listCash(sql,r.query??{}));

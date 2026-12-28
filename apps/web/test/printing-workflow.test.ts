@@ -18,7 +18,7 @@ import { formatShanghaiInstant } from '../src/pages/reports/reportHelpers.js';
 import type { PrintConfig } from '../src/api/types.js';
 
 const BASE_URL = 'http://127.0.0.1:3000/api/v1';
-const CREDS_PATH = '/tmp/huoyoupu-dev-mTw6IP/credentials.json';
+const CREDS_PATH = process.env.HYP_CREDENTIALS_FILE || '';
 const ORIGIN = 'http://localhost:5173';
 
 describe('Printing Domain Logic & Live Workflow Integration Tests (Task C - 12.7)', () => {

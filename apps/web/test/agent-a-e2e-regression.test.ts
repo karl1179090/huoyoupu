@@ -690,54 +690,27 @@ describe('Agent A Core Scope Headless E2E Regression Tests', () => {
     await page.click('button:has-text("订单管理")');
     await page.waitForSelector('text=销售订单管理');
 
-    // Wait for order rows to load
-    await page.waitForSelector('tbody tr');
-    const firstOrderRow = page.locator('tbody tr').first();
-    const hasOrder = await firstOrderRow.isVisible();
+    // A confirmed order has a prior draft revision and can be edited.
+    const row = page.locator('.order-center tbody tr').filter({ hasText: '已确认' }).first();
+    await row.locator('.oc-link').click();
+    const detail = page.locator('.ant-drawer .order-detail');
+    const snapshotDir = path.resolve(process.env.HYP_UI_EVIDENCE || 'docs/ui/build-web-inventory-v1/implementation');
+    fs.mkdirSync(snapshotDir, { recursive: true });
 
-    if (hasOrder) {
-      await firstOrderRow.click();
-      await page.waitForSelector('text=返回列表');
+    await detail.getByRole('tab', { name: '版本记录' }).click();
+    await detail.getByText('版本号', { exact: true }).waitFor();
+    await detail.getByRole('button', { name: '查看此版本快照' }).first().click();
+    const snapshotBanner = detail.getByText(/历史版本只读快照/);
+    await snapshotBanner.waitFor();
+    assert.ok(await snapshotBanner.isVisible(), 'Historical revision snapshot banner must be visible');
+    await page.screenshot({ path: path.join(snapshotDir, 'order-revision-snapshot.png'), fullPage: true });
 
-      const snapshotDir = path.resolve(process.env.HYP_UI_EVIDENCE || 'docs/ui/build-web-inventory-v1/implementation');
-      fs.mkdirSync(snapshotDir, { recursive: true });
-
-      // Click Revisions History tab
-      const revTab = page.locator('button:has-text("版本历史")');
-      if (await revTab.isVisible()) {
-        await revTab.click();
-        await page.waitForSelector('text=版本号');
-
-        // Check if a view revision snapshot button exists
-        const viewSnapshotBtn = page.locator('button:has-text("查看此版本快照")').first();
-        if (await viewSnapshotBtn.isVisible()) {
-          await viewSnapshotBtn.click();
-          await page.waitForSelector('text=历史版本只读快照');
-          const snapshotBanner = await page.locator('text=历史版本只读快照').isVisible();
-          assert.ok(snapshotBanner, 'Historical revision snapshot banner must be visible');
-
-          // Capture screenshot of revision snapshot
-          await page.screenshot({ path: path.join(snapshotDir, 'order-revision-snapshot.png'), fullPage: true });
-
-          // Return to current revision
-          await page.click('button:has-text("返回当前生效版本")');
-        }
-      }
-
-      // If order is confirmed and not voided/delivered, test edit order navigation
-      const editBtn = page.locator('button:has-text("更正改单")');
-      if (await editBtn.isVisible()) {
-        await editBtn.click();
-        await page.waitForSelector('text=更正已确认销售订单');
-
-        // Verify Customer & Delivery Card in OrderEditPage
-        await page.waitForSelector('text=客户与配送信息');
-        await page.waitForSelector('button:has-text("更换客户 / 配送信息")');
-
-        // Capture screenshot of OrderEditPage with Customer/Address and Account Changes
-        await page.screenshot({ path: path.join(snapshotDir, 'order-edit-customer-accounts.png'), fullPage: true });
-      }
-    }
+    await detail.getByRole('button', { name: '返回当前生效版本' }).click();
+    await detail.getByRole('button', { name: /编\s*辑/ }).click();
+    await page.waitForSelector('text=更正已确认销售订单');
+    await page.waitForSelector('text=客户与配送信息');
+    await page.waitForSelector('button:has-text("更换客户 / 配送信息")');
+    await page.screenshot({ path: path.join(snapshotDir, 'order-edit-customer-accounts.png'), fullPage: true });
 
     await context.close();
   });
@@ -980,7 +953,7 @@ describe('Agent A Core Scope Headless E2E Regression Tests', () => {
     await desktopPage.waitForSelector('text=草稿');
 
     // Verify top header does NOT have duplicate "确认开单记账"
-    const detailHeaderConfirm = desktopPage.locator('div[style*="justify-content: space-between"] button:has-text("确认开单记账")');
+    const detailHeaderConfirm = desktopPage.locator('.order-detail header button:has-text("确认开单记账")');
     assert.equal(await detailHeaderConfirm.count(), 0, 'OrderDetail header must not duplicate 确认开单记账 button');
 
     // Verify bottom action bar has draft confirmation button

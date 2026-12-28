@@ -30,6 +30,8 @@ export async function planRevision(client:PoolClient,order:OrderRow,input:Schema
  requireState(order,'confirmed');const priorHeader=await orderHeader(client,order.current_revision_id);const prior=await loadLines(client,order.current_revision_id);
  const headerSelection=input.customerId!==undefined||input.addressId!==undefined||input.deliverySnapshot!==undefined;
  const header=headerSelection?await headerFor(client,{customerId:input.customerId??priorHeader.customerId,...(input.addressId?{addressId:input.addressId}:{}),...(input.deliverySnapshot?{deliverySnapshot:input.deliverySnapshot}:{}),discountAmount:input.discountAmount??priorHeader.discountAmount,roundOffAmount:input.roundOffAmount??priorHeader.roundOffAmount,remark:input.remark??priorHeader.remark}):{...priorHeader,discountAmount:input.discountAmount??priorHeader.discountAmount,roundOffAmount:input.roundOffAmount??priorHeader.roundOffAmount,remark:input.remark??priorHeader.remark};
+ header.issuerName=priorHeader.issuerName;
+ if(header.customerId===priorHeader.customerId)header.customerPhone=priorHeader.customerPhone;
  const lines:PreparedLine[]=[];const targets=new Map<string,Target>();
  for(const original of prior){
   if(original.dto.readOnly){lines.push(original);targets.set(original.dto.id,{original,editable:null,returned:original.dto.quantityBase});continue;}
@@ -78,6 +80,7 @@ export async function planRevision(client:PoolClient,order:OrderRow,input:Schema
   if(next){
    // prepareLine rebuilds the estimate; keep the requested source, not a temporary derived id.
    next.quoteSourceLineId=target.original.dto.id;
+   if(next.dto.productId===old.dto.productId)next.dto.productCode=old.dto.productCode??null;
    next.dto.allocations=reallocate?[]:old.dto.allocations;next.dto.costAmount=reallocate?'0.00':old.dto.costAmount;
    const issueQuantity=reallocate?next.dto.quantityBase:Math.max(0,next.dto.quantityBase-old.dto.quantityBase);
    if(issueQuantity)issues.push(issueDemand(next,issueQuantity));

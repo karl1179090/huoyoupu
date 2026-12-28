@@ -1,6 +1,6 @@
 # 共享契约实施说明
 
-`@huoyoupu/contracts` 的唯一生成源是 `docs/contracts/api-contract.openapi.json`。包中的 `src/generated/openapi.json` 是完整副本，`src/generated/types.ts` 由 openapi-typescript 生成，禁止手工改生成物。规划基线的 153 个组件和 79 个 operation 均保留；本次没有改变业务字段、required、枚举、角色或响应状态。
+`@huoyoupu/contracts` 的唯一生成源是 `docs/contracts/api-contract.openapi.json`。包中的 `src/generated/openapi.json` 是完整副本，`src/generated/types.ts` 由 openapi-typescript 生成，禁止手工改生成物。当前包含 174 个数据模型和 86 个操作，兼容旧版订单游标、已有打印模板及单张打印。
 
 `docs/contracts/api-contract.md` 是配套接口说明。后续契约变更经 OpenSpec 确认后，仅维护 `docs/contracts/` 中的活源；OpenSpec 归档内的契约文档保留为不可变历史快照，不作为生成输入或第二个活源。
 
@@ -23,7 +23,7 @@ npm run build -w @huoyoupu/contracts
 - `parseOperationRequest(operationId, value)`：验证 `{ path?, query?, headers?, body? }`，覆盖所有 operation。path/query/header 参数采用解析后的 JSON 值；例如 limit 必须是数字 50，不能是字符串 `"50"`。HTTP 适配层须显式解码、拒绝重复/非法参数，且不能把金额字符串转换成浮点。
 - 请求 `headers` 只传契约定义的业务头，名称按 OpenAPI 大小写；Cookie、Origin、Content-Type 等传输头由 HTTP 层验证，不放入该对象。额外业务头、query/path/body 字段均拒绝。
 - `parseOperationResponse(operationId, status, role, unknown)`：验证指定响应，返回生成的静态类型；支持 public/admin/employee。成功响应检查声明角色；共享公开身份接口允许三种身份。错误响应使用 ApiError；204 只接受 undefined。它不验证会话或执行鉴权，HTTP 层必须先完成认证和授权。
-- `parseOrderResponse(role, kind, unknown)`：对 detail/page/revision/revisions 直接选择独立角色 schema；`orderResponseSchema` 返回所选组件名。前三类读取 OpenAPI 的角色映射；版本索引共用不含成本的 OrderRevisionPage。
+- `parseOrderResponse(role, kind, unknown)`：对 detail/page/lines/revision/revisions 直接选择独立角色 schema；`orderResponseSchema` 返回所选组件名。前四类读取 OpenAPI 的角色映射；版本索引共用不含成本的 OrderRevisionPage。
 - `projectOrderResponse(role, kind, source)`：按目标 schema 白名单递归复制，再严格校验，返回相应角色类型，不修改来源。员工不接收成本、毛利、批次成本或 accountChanges，嵌套明细同样移除。投影和拒绝校验分离，不能用 OrderRead/OrderPage 的 union 当作字段授权。
 - `openapiDocument / schemaNames / operationIds`：冻结的完整基线和索引。
 

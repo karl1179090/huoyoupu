@@ -3064,6 +3064,82 @@
             "schema": {
               "$ref": "#/components/schemas/Instant"
             }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PositiveQuantity"
+            },
+            "description": "从 1 开始，与 cursor 互斥。每页数量沿用 limit。"
+          },
+          {
+            "name": "warehouseId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "description": "订单匹配任意行，商品明细只返回所选仓库。"
+          },
+          {
+            "name": "customerName",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "description": "模糊匹配订单客户名称快照。"
+          },
+          {
+            "name": "warehouseName",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "description": "模糊匹配商品行仓库名称快照。订单匹配任意行，明细只返回命中行。"
+          },
+          {
+            "name": "orderNo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "description": "按单号查找。"
+          },
+          {
+            "name": "printStatus",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "printed",
+                "unprinted",
+                "reprint_required"
+              ]
+            },
+            "description": "未打印包含待重打。"
+          },
+          {
+            "name": "paymentStatus",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "unpaid",
+                "partial",
+                "settled"
+              ]
+            },
+            "description": "仅管理员可用，排除草稿和作废单。"
           }
         ],
         "responses": {
@@ -3112,7 +3188,12 @@
         "x-response-schema-by-role": {
           "admin": "#/components/schemas/OrderPageAdmin",
           "employee": "#/components/schemas/OrderPagePublic"
-        }
+        },
+        "description": "from 与 to 为含时区的时间戳，左闭右开。按上海自然日筛选时传起日零点与结束日次日零点。草稿使用创建时间，其他订单使用确认时间。",
+        "x-exclusive-query": [
+          "cursor",
+          "page"
+        ]
       },
       "post": {
         "operationId": "createOrderDraft",
@@ -5091,6 +5172,9 @@
           "409": {
             "$ref": "#/components/responses/ApiError"
           },
+          "410": {
+            "$ref": "#/components/responses/ApiError"
+          },
           "422": {
             "$ref": "#/components/responses/ApiError"
           },
@@ -5098,9 +5182,6 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
-            "$ref": "#/components/responses/ApiError"
-          },
-          "410": {
             "$ref": "#/components/responses/ApiError"
           }
         }
@@ -6066,6 +6147,9 @@
           "409": {
             "$ref": "#/components/responses/ApiError"
           },
+          "410": {
+            "$ref": "#/components/responses/ApiError"
+          },
           "422": {
             "$ref": "#/components/responses/ApiError"
           },
@@ -6073,9 +6157,6 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
-            "$ref": "#/components/responses/ApiError"
-          },
-          "410": {
             "$ref": "#/components/responses/ApiError"
           }
         }
@@ -6140,6 +6221,9 @@
           "409": {
             "$ref": "#/components/responses/ApiError"
           },
+          "410": {
+            "$ref": "#/components/responses/ApiError"
+          },
           "422": {
             "$ref": "#/components/responses/ApiError"
           },
@@ -6147,9 +6231,6 @@
             "$ref": "#/components/responses/ApiError"
           },
           "503": {
-            "$ref": "#/components/responses/ApiError"
-          },
-          "410": {
             "$ref": "#/components/responses/ApiError"
           }
         }
@@ -6272,6 +6353,654 @@
             "$ref": "#/components/responses/ApiError"
           },
           "404": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
+    },
+    "/orders/{orderId}/operations": {
+      "get": {
+        "operationId": "listOrderOperations",
+        "summary": "管理员查看本单操作记录，不返回原始审计快照",
+        "tags": [
+          "orders"
+        ],
+        "x-roles": [
+          "admin"
+        ],
+        "parameters": [
+          {
+            "name": "orderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderOperationPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
+    },
+    "/orders/{orderId}/settlement": {
+      "get": {
+        "operationId": "getOrderSettlement",
+        "summary": "查询当前订单的结算、可抵扣金额与核销记录",
+        "tags": [
+          "orders"
+        ],
+        "x-roles": [
+          "admin"
+        ],
+        "parameters": [
+          {
+            "name": "orderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderSettlementDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        }
+      }
+    },
+    "/orders/{orderId}/settlements": {
+      "post": {
+        "operationId": "settleOrder",
+        "summary": "为已确认订单定向收款或抵扣余额",
+        "tags": [
+          "orders"
+        ],
+        "x-roles": [
+          "admin"
+        ],
+        "parameters": [
+          {
+            "name": "orderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/CsrfToken"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "成功",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Idempotency-Replayed": {
+                "description": "true 表示已完成请求的原结果重放",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderSettlementDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrderSettlementInput"
+              }
+            }
+          }
+        },
+        "x-idempotency-required": true
+      }
+    },
+    "/order-lines": {
+      "get": {
+        "operationId": "listOrderLines",
+        "summary": "按当前版本逐行分页，汇总命中行成交净额与退货冲减",
+        "tags": [
+          "orders"
+        ],
+        "x-roles": [
+          "admin",
+          "employee"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "draft",
+                "confirmed",
+                "voided"
+              ]
+            }
+          },
+          {
+            "name": "customerId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Instant"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Instant"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PositiveQuantity"
+            },
+            "description": "从 1 开始，默认 1。每页数量沿用 limit。"
+          },
+          {
+            "name": "warehouseId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "description": "订单匹配任意行，商品明细只返回所选仓库。"
+          },
+          {
+            "name": "customerName",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "description": "模糊匹配订单客户名称快照。"
+          },
+          {
+            "name": "warehouseName",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "description": "模糊匹配商品行仓库名称快照。订单匹配任意行，明细只返回命中行。"
+          },
+          {
+            "name": "orderNo",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "description": "按单号查找。"
+          },
+          {
+            "name": "printStatus",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "printed",
+                "unprinted",
+                "reprint_required"
+              ]
+            },
+            "description": "未打印包含待重打。"
+          },
+          {
+            "name": "paymentStatus",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "unpaid",
+                "partial",
+                "settled"
+              ]
+            },
+            "description": "仅管理员可用，排除草稿和作废单。"
+          },
+          {
+            "name": "productId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "product",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "description": "查询快照商品名称或编码。"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderLinePage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "x-response-schema-by-role": {
+          "admin": "#/components/schemas/OrderLinePageAdmin",
+          "employee": "#/components/schemas/OrderLinePagePublic"
+        },
+        "description": "from 与 to 为含时区的时间戳，左闭右开。按上海自然日筛选时传起日零点与结束日次日零点。草稿使用创建时间，其他订单使用确认时间。"
+      }
+    },
+    "/print-batches/preview": {
+      "post": {
+        "operationId": "previewPrintBatch",
+        "summary": "按选择顺序只读预览，不生成任务",
+        "tags": [
+          "print-batches"
+        ],
+        "x-roles": [
+          "admin",
+          "employee"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CsrfToken"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrintBatchPreview"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrintBatchPreviewInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/print-batches": {
+      "post": {
+        "operationId": "createPrintBatch",
+        "summary": "原子创建批次及逐单请求，冲突时返回相关订单",
+        "tags": [
+          "print-batches"
+        ],
+        "x-roles": [
+          "admin",
+          "employee"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CsrfToken"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "成功",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Idempotency-Replayed": {
+                "description": "true 表示已完成请求的原结果重放",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrintBatch"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ApiError"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrintBatchInput"
+              }
+            }
+          }
+        },
+        "x-idempotency-required": true
+      }
+    },
+    "/print-batches/{batchId}": {
+      "get": {
+        "operationId": "getPrintBatch",
+        "summary": "发起人或管理员恢复批次及逐单状态",
+        "tags": [
+          "print-batches"
+        ],
+        "x-roles": [
+          "admin",
+          "employee"
+        ],
+        "parameters": [
+          {
+            "name": "batchId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrintBatch"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "401": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "403": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "404": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "409": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "422": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "429": {
+            "$ref": "#/components/responses/ApiError"
+          },
+          "503": {
             "$ref": "#/components/responses/ApiError"
           }
         }
@@ -8548,6 +9277,18 @@
               "$ref": "#/components/schemas/ReturnAllocationRead"
             },
             "maxItems": 1000
+          },
+          "productName": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "unitName": {
+            "type": "string",
+            "maxLength": 30
+          },
+          "warehouseName": {
+            "type": "string",
+            "maxLength": 100
           }
         },
         "required": [
@@ -8616,6 +9357,10 @@
           "customerNameAtConfirmation": {
             "type": "string",
             "maxLength": 200
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 1000
           }
         },
         "required": [
@@ -9321,7 +10066,9 @@
               "unitPrice",
               "netAmount",
               "warehouseName",
-              "remark"
+              "remark",
+              "lineNo",
+              "productCode"
             ]
           },
           "label": {
@@ -9382,6 +10129,39 @@
             "type": "number",
             "minimum": 0,
             "maximum": 50
+          },
+          "marginsMm": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "top": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 50
+              },
+              "right": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 50
+              },
+              "bottom": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 50
+              },
+              "left": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 50
+              }
+            },
+            "required": [
+              "top",
+              "right",
+              "bottom",
+              "left"
+            ],
+            "description": "完整设置时覆盖统一 marginMm。"
           }
         },
         "required": [
@@ -9430,7 +10210,8 @@
                 "customerName",
                 "contactName",
                 "phone",
-                "deliveryAddress"
+                "deliveryAddress",
+                "customerPhone"
               ]
             },
             "maxItems": 20,
@@ -9451,6 +10232,33 @@
           },
           "showRemark": {
             "type": "boolean"
+          },
+          "layout": {
+            "type": "string",
+            "enum": [
+              "standard",
+              "dispatch"
+            ],
+            "description": "省略时沿用旧版。dispatch 为出货单版式，纸张和列宽可调整。"
+          },
+          "fontSizePt": {
+            "type": "number",
+            "minimum": 6,
+            "maximum": 36
+          },
+          "footerFields": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "customerSignature",
+                "deliverySignature",
+                "issuerName",
+                "companyPhone"
+              ]
+            },
+            "maxItems": 4,
+            "uniqueItems": true
           }
         },
         "required": [
@@ -9574,6 +10382,14 @@
               "desktop_web",
               "mobile_web"
             ]
+          },
+          "reprintConfirmed": {
+            "type": "boolean",
+            "description": "已提示并确认重打。首次打印兼容省略。"
+          },
+          "expectedVersion": {
+            "$ref": "#/components/schemas/Version",
+            "description": "预览时订单的 version，非所选历史版本的 revisionNo。旧客户端可省略。"
           }
         },
         "required": [
@@ -9638,6 +10454,14 @@
           "note": {
             "type": "string",
             "maxLength": 1000
+          },
+          "batchId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "batchPosition": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
           }
         },
         "required": [
@@ -9649,7 +10473,15 @@
           "operatorId",
           "requestedAt",
           "note"
-        ]
+        ],
+        "dependentRequired": {
+          "batchId": [
+            "batchPosition"
+          ],
+          "batchPosition": [
+            "batchId"
+          ]
+        }
       },
       "OrderLinePublic": {
         "type": "object",
@@ -9728,6 +10560,17 @@
           "remark": {
             "type": "string",
             "maxLength": 1000
+          },
+          "productCode": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -9842,6 +10685,23 @@
               "$ref": "#/components/schemas/AllocationRead"
             },
             "maxItems": 1000
+          },
+          "returnableQuantityBase": {
+            "$ref": "#/components/schemas/Quantity"
+          },
+          "returnedNetAmount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "productCode": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -9973,6 +10833,31 @@
           },
           "isCurrentRevision": {
             "type": "boolean"
+          },
+          "customerPhone": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 40
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "issuerName": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "printSummary": {
+            "$ref": "#/components/schemas/PrintSummary"
           }
         },
         "required": [
@@ -10117,6 +11002,31 @@
           },
           "isCurrentRevision": {
             "type": "boolean"
+          },
+          "customerPhone": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 40
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "issuerName": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "printSummary": {
+            "$ref": "#/components/schemas/PrintSummary"
           }
         },
         "required": [
@@ -10477,6 +11387,47 @@
           },
           "updatedAt": {
             "$ref": "#/components/schemas/Instant"
+          },
+          "businessAt": {
+            "$ref": "#/components/schemas/Instant"
+          },
+          "dateSource": {
+            "type": "string",
+            "enum": [
+              "created",
+              "confirmed"
+            ]
+          },
+          "printSummary": {
+            "$ref": "#/components/schemas/PrintSummary"
+          },
+          "warehouses": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "$ref": "#/components/schemas/Id"
+                },
+                "name": {
+                  "type": "string",
+                  "maxLength": 100
+                }
+              },
+              "required": [
+                "id",
+                "name"
+              ]
+            },
+            "maxItems": 1000
+          },
+          "remark": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "returnAmount": {
+            "$ref": "#/components/schemas/Money"
           }
         },
         "required": [
@@ -10567,6 +11518,57 @@
           },
           "grossProfit": {
             "$ref": "#/components/schemas/SignedMoney"
+          },
+          "businessAt": {
+            "$ref": "#/components/schemas/Instant"
+          },
+          "dateSource": {
+            "type": "string",
+            "enum": [
+              "created",
+              "confirmed"
+            ]
+          },
+          "printSummary": {
+            "$ref": "#/components/schemas/PrintSummary"
+          },
+          "warehouses": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "$ref": "#/components/schemas/Id"
+                },
+                "name": {
+                  "type": "string",
+                  "maxLength": 100
+                }
+              },
+              "required": [
+                "id",
+                "name"
+              ]
+            },
+            "maxItems": 1000
+          },
+          "remark": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "returnAmount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "settlement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OrderSettlementSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -12361,6 +13363,27 @@
           },
           "asOf": {
             "$ref": "#/components/schemas/Instant"
+          },
+          "page": {
+            "$ref": "#/components/schemas/PositiveQuantity"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          },
+          "total": {
+            "$ref": "#/components/schemas/Quantity"
+          },
+          "totals": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OrderTotalsAdmin"
+              },
+              {
+                "$ref": "#/components/schemas/OrderTotalsPublic"
+              }
+            ]
           }
         },
         "required": [
@@ -12741,6 +13764,20 @@
           },
           "asOf": {
             "$ref": "#/components/schemas/Instant"
+          },
+          "page": {
+            "$ref": "#/components/schemas/PositiveQuantity"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          },
+          "total": {
+            "$ref": "#/components/schemas/Quantity"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/OrderTotalsAdmin"
           }
         },
         "required": [
@@ -12773,6 +13810,20 @@
           },
           "asOf": {
             "$ref": "#/components/schemas/Instant"
+          },
+          "page": {
+            "$ref": "#/components/schemas/PositiveQuantity"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          },
+          "total": {
+            "$ref": "#/components/schemas/Quantity"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/OrderTotalsPublic"
           }
         },
         "required": [
@@ -12867,6 +13918,811 @@
         "required": [
           "expectedVersion"
         ]
+      },
+      "PrintSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "printed",
+              "unprinted",
+              "reprint_required"
+            ]
+          },
+          "confirmedCount": {
+            "$ref": "#/components/schemas/Quantity"
+          },
+          "lastConfirmedAt": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Instant"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lastAttemptStatus": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "requested",
+                  "user_confirmed",
+                  "user_cancelled",
+                  "client_error"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "status",
+          "confirmedCount",
+          "lastConfirmedAt",
+          "lastAttemptStatus"
+        ],
+        "description": "按订单跨版本汇总最终为人工确认的任务。已打印取当前版有确认，仅旧版确认归待重打，未打印筛选包含待重打。最近尝试单独展示。"
+      },
+      "OrderOperation": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "action": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "actorId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "actorName": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "recordedAt": {
+            "$ref": "#/components/schemas/Instant"
+          }
+        },
+        "required": [
+          "id",
+          "action",
+          "actorId",
+          "actorName",
+          "recordedAt"
+        ]
+      },
+      "OrderOperationPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderOperation"
+            },
+            "maxItems": 200
+          },
+          "nextCursor": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "asOf": {
+            "$ref": "#/components/schemas/Instant"
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor",
+          "asOf"
+        ]
+      },
+      "OrderSettlementSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "totalAmount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "returnAmount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "receivableAmount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "receiptAmount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "balanceAmount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "outstandingAmount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "paymentStatus": {
+            "type": "string",
+            "enum": [
+              "unpaid",
+              "partial",
+              "settled"
+            ]
+          }
+        },
+        "required": [
+          "totalAmount",
+          "returnAmount",
+          "receivableAmount",
+          "receiptAmount",
+          "balanceAmount",
+          "outstandingAmount",
+          "paymentStatus"
+        ]
+      },
+      "OrderSettlementRecord": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "customerId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "sourceEntryId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "receiptId": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "receiptAmount": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Money"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "allocate",
+              "release"
+            ]
+          },
+          "fundType": {
+            "type": "string",
+            "enum": [
+              "receipt",
+              "balance"
+            ]
+          },
+          "amount": {
+            "$ref": "#/components/schemas/PositiveMoney"
+          },
+          "atConfirmation": {
+            "type": "boolean"
+          },
+          "recordedAt": {
+            "$ref": "#/components/schemas/Instant"
+          },
+          "occurredAt": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Instant"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reversesAllocationId": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reversed": {
+            "type": "boolean"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 1000
+          }
+        },
+        "required": [
+          "id",
+          "customerId",
+          "sourceEntryId",
+          "receiptId",
+          "receiptAmount",
+          "kind",
+          "fundType",
+          "amount",
+          "atConfirmation",
+          "recordedAt",
+          "occurredAt",
+          "reversesAllocationId",
+          "reversed",
+          "note"
+        ]
+      },
+      "OrderSettlementDetail": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "orderId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "customerId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "orderVersion": {
+            "$ref": "#/components/schemas/Version"
+          },
+          "accountVersion": {
+            "$ref": "#/components/schemas/Version"
+          },
+          "availableBalance": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/OrderSettlementSummary"
+          },
+          "records": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderSettlementRecord"
+            }
+          }
+        },
+        "required": [
+          "orderId",
+          "customerId",
+          "orderVersion",
+          "accountVersion",
+          "availableBalance",
+          "summary",
+          "records"
+        ]
+      },
+      "OrderSettlementInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "expectedVersion": {
+            "$ref": "#/components/schemas/Version"
+          },
+          "customerId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "receiptAmount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "balanceAmount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "cash",
+              "bank_transfer",
+              "wechat",
+              "alipay",
+              "other"
+            ]
+          },
+          "expectedAccountVersion": {
+            "$ref": "#/components/schemas/Version"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 1000
+          }
+        },
+        "required": [
+          "expectedVersion",
+          "customerId",
+          "receiptAmount",
+          "balanceAmount",
+          "method",
+          "expectedAccountVersion"
+        ],
+        "not": {
+          "type": "object",
+          "properties": {
+            "receiptAmount": {
+              "const": "0.00"
+            },
+            "balanceAmount": {
+              "const": "0.00"
+            }
+          }
+        }
+      },
+      "OrderTotalsPublic": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "totalAmount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "returnAmount": {
+            "$ref": "#/components/schemas/Money"
+          }
+        },
+        "required": [
+          "totalAmount",
+          "returnAmount"
+        ]
+      },
+      "OrderTotalsAdmin": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "totalAmount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "returnAmount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "receivableAmount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "receiptAmount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "balanceAmount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "outstandingAmount": {
+            "$ref": "#/components/schemas/Money"
+          }
+        },
+        "required": [
+          "totalAmount",
+          "returnAmount",
+          "receivableAmount",
+          "receiptAmount",
+          "balanceAmount",
+          "outstandingAmount"
+        ]
+      },
+      "OrderLineRowPublic": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "orderId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "orderNo": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "confirmed",
+              "voided"
+            ]
+          },
+          "customerId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "customerName": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "version": {
+            "$ref": "#/components/schemas/Version"
+          },
+          "revisionId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "revisionNo": {
+            "$ref": "#/components/schemas/Version"
+          },
+          "businessAt": {
+            "$ref": "#/components/schemas/Instant"
+          },
+          "dateSource": {
+            "type": "string",
+            "enum": [
+              "created",
+              "confirmed"
+            ]
+          },
+          "printSummary": {
+            "$ref": "#/components/schemas/PrintSummary"
+          },
+          "deliveryStatus": {
+            "type": "string",
+            "enum": [
+              "not_delivered",
+              "delivered"
+            ]
+          },
+          "position": {
+            "$ref": "#/components/schemas/Quantity"
+          },
+          "line": {
+            "$ref": "#/components/schemas/OrderLinePublic"
+          },
+          "returnAmount": {
+            "$ref": "#/components/schemas/Money"
+          }
+        },
+        "required": [
+          "orderId",
+          "orderNo",
+          "status",
+          "customerId",
+          "customerName",
+          "version",
+          "revisionId",
+          "revisionNo",
+          "businessAt",
+          "dateSource",
+          "printSummary",
+          "deliveryStatus",
+          "position",
+          "line",
+          "returnAmount"
+        ]
+      },
+      "OrderLineRowAdmin": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "orderId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "orderNo": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "confirmed",
+              "voided"
+            ]
+          },
+          "customerId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "customerName": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "version": {
+            "$ref": "#/components/schemas/Version"
+          },
+          "revisionId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "revisionNo": {
+            "$ref": "#/components/schemas/Version"
+          },
+          "businessAt": {
+            "$ref": "#/components/schemas/Instant"
+          },
+          "dateSource": {
+            "type": "string",
+            "enum": [
+              "created",
+              "confirmed"
+            ]
+          },
+          "printSummary": {
+            "$ref": "#/components/schemas/PrintSummary"
+          },
+          "deliveryStatus": {
+            "type": "string",
+            "enum": [
+              "not_delivered",
+              "delivered"
+            ]
+          },
+          "position": {
+            "$ref": "#/components/schemas/Quantity"
+          },
+          "line": {
+            "$ref": "#/components/schemas/OrderLinePublic"
+          },
+          "returnAmount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "settlement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OrderSettlementSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "orderId",
+          "orderNo",
+          "status",
+          "customerId",
+          "customerName",
+          "version",
+          "revisionId",
+          "revisionNo",
+          "businessAt",
+          "dateSource",
+          "printSummary",
+          "deliveryStatus",
+          "position",
+          "line",
+          "returnAmount",
+          "settlement"
+        ]
+      },
+      "OrderLinePagePublic": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderLineRowPublic"
+            },
+            "maxItems": 200
+          },
+          "page": {
+            "$ref": "#/components/schemas/PositiveQuantity"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          },
+          "total": {
+            "$ref": "#/components/schemas/Quantity"
+          },
+          "asOf": {
+            "$ref": "#/components/schemas/Instant"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/OrderTotalsPublic"
+          }
+        },
+        "required": [
+          "items",
+          "page",
+          "limit",
+          "total",
+          "asOf",
+          "totals"
+        ]
+      },
+      "OrderLinePageAdmin": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderLineRowAdmin"
+            },
+            "maxItems": 200
+          },
+          "page": {
+            "$ref": "#/components/schemas/PositiveQuantity"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          },
+          "total": {
+            "$ref": "#/components/schemas/Quantity"
+          },
+          "asOf": {
+            "$ref": "#/components/schemas/Instant"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/OrderTotalsPublic"
+          }
+        },
+        "required": [
+          "items",
+          "page",
+          "limit",
+          "total",
+          "asOf",
+          "totals"
+        ]
+      },
+      "OrderLinePage": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/OrderLinePagePublic"
+          },
+          {
+            "$ref": "#/components/schemas/OrderLinePageAdmin"
+          }
+        ]
+      },
+      "PrintBatchPreviewInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "templateVersionId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "orderIds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "minItems": 1,
+            "maxItems": 200,
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "templateVersionId",
+          "orderIds"
+        ]
+      },
+      "PrintBatchPreview": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PrintData",
+              "type": "object",
+              "properties": {
+                "order": {
+                  "type": "object",
+                  "required": [
+                    "printSummary"
+                  ]
+                }
+              }
+            },
+            "minItems": 1,
+            "maxItems": 200
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "description": "按请求顺序返回当前已确认订单的公开资料，含 order.printSummary。相同模板及公司资料，预览不登记请求。"
+      },
+      "PrintBatchItemInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "orderId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "orderRevisionId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "reprintConfirmed": {
+            "type": "boolean",
+            "description": "用户已确认重打该单。"
+          }
+        },
+        "required": [
+          "orderId",
+          "orderRevisionId",
+          "reprintConfirmed"
+        ]
+      },
+      "PrintBatchInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "templateVersionId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "clientPlatform": {
+            "type": "string",
+            "enum": [
+              "desktop_web",
+              "mobile_web"
+            ]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PrintBatchItemInput"
+            },
+            "minItems": 1,
+            "maxItems": 200,
+            "uniqueItems": true,
+            "description": "按预览顺序。服务端另按订单 ID 去重检查，不允许同单不同版本。"
+          }
+        },
+        "required": [
+          "templateVersionId",
+          "clientPlatform",
+          "items"
+        ]
+      },
+      "PrintBatch": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "operatorId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "templateVersionId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "requestedAt": {
+            "$ref": "#/components/schemas/Instant"
+          },
+          "jobs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PrintJob",
+              "type": "object",
+              "required": [
+                "batchId",
+                "batchPosition"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 200
+          }
+        },
+        "required": [
+          "id",
+          "operatorId",
+          "templateVersionId",
+          "requestedAt",
+          "jobs"
+        ],
+        "description": "按批内序号从 1 开始返回任务。创建重放为原结果，恢复通过 GET 查询最新逐单状态，不触发打印。"
       }
     },
     "responses": {

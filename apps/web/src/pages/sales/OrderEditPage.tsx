@@ -125,6 +125,7 @@ export function OrderEditPage({
   const { quote, loading: quoteLoading, dirty: quoteDirty, error: quoteError } = quoteState;
   const quoteSeqRef = useRef<number>(0);
   const [submitting, setSubmitting] = useState(false);
+  const [pending, setPending] = useState<{ key: string; payload: OrderReviseInput }>();
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   // Strict Money normalisation for 整单优惠 / 减免抹零 (raw editor text stays untouched).
@@ -148,6 +149,11 @@ export function OrderEditPage({
         api.listWarehouses(),
         api.listProducts({ limit: 100 }),
       ]);
+      if (ord.status !== 'confirmed' || !ord.isCurrentRevision || !('accountChanges' in ord)) {
+        setOrder(null);
+        setSubmitError('仅管理员可以更正当前已确认订单，请返回核对。');
+        return;
+      }
       setOrder(ord);
       setWarehouses(whs.items);
       setDiscountAmount(ord.discountAmount);
@@ -401,7 +407,7 @@ export function OrderEditPage({
   );
 
   const handleConfirmRevision = async () => {
-    if (!order) return;
+    if (!order || submitting) return;
     if (!reason.trim()) {
       setSubmitError('改单必须填写变更原因说明');
       return;
@@ -422,13 +428,20 @@ export function OrderEditPage({
     if (!payload) return;
     payload.reason = reason.trim();
 
+    const request = pending ?? { key: intentKeyRef.current, payload };
     setSubmitting(true);
     setSubmitError(null);
     try {
-      await api.reviseOrder(order.id, payload, intentKeyRef.current);
+      const saved = await api.reviseOrder(order.id, request.payload, request.key);
+      if (saved?.id !== order.id || saved.revisionNo <= order.revisionNo) throw new Error('未收到更正结果');
       onRevisionSuccess(order.id);
     } catch (err: unknown) {
-      if (err instanceof api.ClientError && err.status === 409) {
+      if (!(err instanceof api.ClientError) || err.status >= 500 || err.status === 408 || err.code === 'OPERATION_IN_PROGRESS') {
+        setPending(request);
+        return;
+      }
+      setPending(undefined);
+      if (err.status === 409) {
         if (err.code === 'VERSION_CONFLICT') {
           setSubmitError('订单已被其他操作员更新（版本冲突），已自动刷新最新版本并重置意图与报价，请确认后重新提交');
           resetIntentKey();
@@ -448,11 +461,15 @@ export function OrderEditPage({
     return <div style={{ padding: '48px', textAlign: 'center', color: 'var(--text-subtle)' }}>加载中...</div>;
   }
   if (!order) {
-    return <div style={{ padding: '48px', textAlign: 'center' }}>订单不存在</div>;
+    return <div style={{ padding: '48px', textAlign: 'center' }}>
+      <p>{submitError || '订单不存在'}</p>
+      <button onClick={onBack} className="btn btn-secondary">返回原单</button>
+    </div>;
   }
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', paddingBottom: '90px' }}>
+      <div inert={submitting || !!pending} style={{ display: 'contents' }}>
       {/* Header */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
@@ -723,11 +740,13 @@ export function OrderEditPage({
         </div>
       )}
 
+      </div>
       {/* Bottom Sticky Action Bar */}
       <div className="order-bottom-actions-bar">
         <div className="order-bottom-actions-inner">
           <div className="order-bottom-summary-text">
-            <span>有效明细 <strong>{activeLines.length}</strong> 行 {quote ? `· 预估总额: ¥${quote.calculation.totalAmount}` : ''}</span>
+            {pending ? <span role="alert">更正结果待核对，请重试原请求或返回查看版本记录。</span> :
+              <span>有效明细 <strong>{activeLines.length}</strong> 行 {quote ? `· 预估总额: ¥${quote.calculation.totalAmount}` : ''}</span>}
           </div>
           <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
             <button
@@ -736,7 +755,7 @@ export function OrderEditPage({
               disabled={submitting}
               className="btn btn-secondary"
             >
-              取消
+              {pending ? '返回核对' : '取消'}
             </button>
             <button
               type="button"
@@ -745,7 +764,7 @@ export function OrderEditPage({
               className="btn btn-primary"
             >
               <CheckIcon size={16} />
-              <span>{submitting ? '正在提交更正...' : '确认更正并重新记账 (v' + (order.revisionNo + 1) + ')'}</span>
+              <span>{submitting ? '正在提交更正...' : pending ? '重试原请求' : '确认更正并重新记账 (v' + (order.revisionNo + 1) + ')'}</span>
             </button>
           </div>
         </div>

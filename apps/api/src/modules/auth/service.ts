@@ -165,9 +165,10 @@ export function createSecurity(pool: Pool, options: SecurityOptions): SecuritySe
       return {status: failure.status, body: failure.body as T, replayed: false};
     }
   }
-  async function validateReadPost(request: FastifyRequest): Promise<void> {
-    await requireAdmin(request);
+  async function validateReadPost(request: FastifyRequest, access: 'admin' | 'user' = 'admin'): Promise<Actor> {
+    const actor = await (access === 'user' ? requireUser(request) : requireAdmin(request));
     await validateWrite(request);
+    return actor;
   }
   return {requireUser, requireAdmin, validateReadPost, withOperation, session, login, logout};
 }

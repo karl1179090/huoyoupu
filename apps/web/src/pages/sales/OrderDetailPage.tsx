@@ -1,721 +1,313 @@
-import React, { useState, useEffect, useRef } from 'react';
-import type { OrderAny, OrderAdmin, SalesReturn, OrderRevisionSummary, OrderLineAdmin } from '../../api/types.js';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Alert, Button, Collapse, Descriptions, Dropdown, Grid, Spin, Table, Tabs, Tag, message, type MenuProps, type TabsProps } from 'antd';
+import { ArrowLeftOutlined, CreditCardOutlined, DownOutlined, EditOutlined, PrinterOutlined, ReloadOutlined, RollbackOutlined } from '@ant-design/icons';
+import type { OrderAny, OrderLineAny, OrderSettlementDetail, SalesReturn, PrintJob } from '../../api/types.js';
 import * as api from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.js';
-import { OrderReturnModal } from './components/OrderReturnModal.js';
-import { RestockModal } from './components/RestockModal.js';
+import { PrintHistory } from '../printing/PrintResults.js';
+import { resultLabels } from '../printing/printResultLogic.js';
+import { collectAllPages, listAllOrderRevisions } from '../printing/printingLoaders.js';
 import { formatShanghaiInstant, formatShanghaiDate } from '../reports/reportHelpers.js';
-import {
-  ClipboardIcon,
-  TruckIcon,
-  PrinterIcon,
-  EditIcon,
-  TrashIcon,
-  AlertCircleIcon,
-  CheckIcon,
-} from '../../components/icons/index.js';
+import { OrderReturnModal } from './components/OrderReturnModal.js';
+import { OrderVoidModal } from './components/OrderVoidModal.js';
+import { OrderReturnHistory } from './components/OrderReturnHistory.js';
+import { OrderSettlementPanel } from './components/OrderSettlementPanel.js';
+import { RestockModal } from './components/RestockModal.js';
+import { useOrderAction } from './components/useOrderAction.js';
+import './order-detail.css';
 
 interface OrderDetailPageProps {
   orderId: string;
   initialRevisionId?: string;
+  embedded?: boolean;
+  onChanged?: () => void;
   onBack: () => void;
   onEditOrder: (orderId: string) => void;
   onPrintOrder: (orderId: string, revisionId?: string) => void;
 }
 
-export function OrderDetailPage({
-  orderId,
-  initialRevisionId,
-  onBack,
-  onEditOrder,
-  onPrintOrder,
-}: OrderDetailPageProps) {
-  const { isAdmin } = useAuth();
-  const [order, setOrder] = useState<OrderAny | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<'lines' | 'returns' | 'revisions'>('lines');
-  const [returns, setReturns] = useState<SalesReturn[]>([]);
-  const [revisions, setRevisions] = useState<OrderRevisionSummary[]>([]);
-  const [viewingRevision, setViewingRevision] = useState<OrderAny | null>(null);
-  const [viewingRevisionId, setViewingRevisionId] = useState<string | null>(initialRevisionId || null);
-  const [loadingRevision, setLoadingRevision] = useState(false);
-  const [returnModalOpen, setReturnModalOpen] = useState(false);
-  const [selectedReturnForRestock, setSelectedReturnForRestock] = useState<SalesReturn | null>(null);
-  const [restockModalOpen, setRestockModalOpen] = useState(false);
-  const [actionError, setActionError] = useState<string | null>(null);
-  const [actionSuccess, setActionSuccess] = useState<string | null>(null);
+const operationLabels: Record<string, string> = {
+  createOrderDraft: '创建草稿', updateOrderDraft: '修改草稿', confirmOrder: '确认订单', reviseOrder: '更正订单',
+  voidOrder: '作废订单', setDeliveryStatus: '更新配送状态', confirmReturn: '确认退货', recordRestock: '登记返库',
+  settleOrder: '本单收款或抵扣', applyCustomerBalance: '抵扣余额', recordCashEvent: '登记收付款',
+  reverseCashEvent: '冲正收付款', createPrintJob: '请求打印', createPrintBatch: '批量打印', setPrintJobStatus: '登记打印结果',
+};
+const printStatus = { printed: '已打印', unprinted: '未打印', reprint_required: '待重打' };
+const pagination = (total: number) => total > 10 ? { pageSize: 10, showSizeChanger: false } : false;
+const errorText = (e: unknown) => e instanceof Error ? e.message : '请求失败，请刷新后重试';
 
-  // Business intent idempotency keys for mutations
-  const confirmKeyRef = useRef<string>(api.generateIdempotencyKey());
-  const deliveryKeyRef = useRef<string>(api.generateIdempotencyKey());
-  const voidKeyRef = useRef<string>(api.generateIdempotencyKey());
-
-  // Void modal state
-  const [voidModalOpen, setVoidModalOpen] = useState(false);
-  const [voidReason, setVoidReason] = useState('');
-  const [submittingVoid, setSubmittingVoid] = useState(false);
-
+// 记录页签按需加载，切换订单、版本或刷新时随父组件重建。
+function Records<T>({ load, children }: { load: () => Promise<T[]>; children: (items: T[]) => ReactNode }) {
+  const [items, setItems] = useState<T[]>();
+  const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    void loadOrder();
-    if (initialRevisionId) {
-      void handleViewRevision(initialRevisionId);
-    } else {
-      setViewingRevision(null);
-      setViewingRevisionId(null);
-    }
-  }, [orderId, initialRevisionId]);
+    let active = true;
+    setError('');
+    load().then(data => { if (active) setItems(data); }, e => { if (active) setError(errorText(e)); });
+    return () => { active = false; };
+  }, [attempt]);
+  if (error) return <Alert type="error" title={error} action={<Button onClick={() => setAttempt(n => n + 1)}>重试</Button>} />;
+  return items ? children(items) : <Spin />;
+}
 
-  const loadOrder = async () => {
-    setLoading(true);
-    setActionError(null);
-    try {
-      const res = await api.getOrder(orderId);
-      setOrder(res);
-      // Load secondary tabs: non-admin (employee) MUST NOT call listOrderReturns to avoid 403
-      if (isAdmin) {
-        void api.listOrderReturns(orderId).then(r => setReturns(r.items)).catch(() => {});
-      }
-      void api.listOrderRevisions(orderId).then(r => setRevisions(r.items)).catch(() => {});
-    } catch (err: unknown) {
-      setActionError(err instanceof Error ? err.message : '加载订单详情失败');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleViewRevision = async (revId: string) => {
-    setLoadingRevision(true);
-    setActionError(null);
-    try {
-      const rev = await api.getOrderRevision(orderId, revId);
-      setViewingRevision(rev);
-      setViewingRevisionId(revId);
-      setActiveTab('lines');
-    } catch (err: unknown) {
-      setActionError(err instanceof Error ? err.message : '获取历史更正版本快照失败');
-    } finally {
-      setLoadingRevision(false);
-    }
-  };
-
-  const handleBackToCurrent = () => {
-    setViewingRevision(null);
-    setViewingRevisionId(null);
-  };
-
-  const handleToggleDelivery = async () => {
-    if (!order || viewingRevision) return;
-    const newStatus = order.deliveryStatus === 'delivered' ? 'not_delivered' : 'delivered';
-    try {
-      const updated = await api.setDeliveryStatus(
-        order.id,
-        {
-          expectedVersion: order.version,
-          deliveryStatus: newStatus,
-        },
-        deliveryKeyRef.current
-      );
-      setOrder(updated);
-      deliveryKeyRef.current = api.generateIdempotencyKey(); // Advance key on success
-      setActionSuccess(`配送状态已更新为：${newStatus === 'delivered' ? '已配送' : '未配送'}`);
-    } catch (err: unknown) {
-      setActionError(err instanceof Error ? err.message : '更新配送状态失败');
-    }
-  };
-
-  const handleConfirmOrder = async () => {
-    if (!order || viewingRevision) return;
-    try {
-      const confirmed = await api.confirmOrder(
-        order.id,
-        { expectedVersion: order.version },
-        confirmKeyRef.current
-      );
-      setOrder(confirmed);
-      confirmKeyRef.current = api.generateIdempotencyKey(); // Advance key on success
-      setActionSuccess(`订单 ${confirmed.orderNo} 确认成功！`);
-    } catch (err: unknown) {
-      setActionError(err instanceof Error ? err.message : '确认订单失败');
-    }
-  };
-
-  const handleVoidOrder = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!order || viewingRevision || !voidReason.trim()) return;
-    setSubmittingVoid(true);
-    try {
-      const voided = await api.voidOrder(
-        order.id,
-        {
-          expectedVersion: order.version,
-          reason: voidReason.trim(),
-        },
-        voidKeyRef.current
-      );
-      setOrder(voided);
-      voidKeyRef.current = api.generateIdempotencyKey(); // Advance key on success
-      setVoidModalOpen(false);
-      setActionSuccess('订单已作废并成功恢复库存');
-    } catch (err: unknown) {
-      setActionError(err instanceof Error ? err.message : '作废订单失败');
-    } finally {
-      setSubmittingVoid(false);
-    }
-  };
-
-  if (loading) {
-    return (
-      <div style={{ padding: '48px', textAlign: 'center', color: 'var(--text-subtle)' }}>
-        加载订单详情中...
-      </div>
-    );
-  }
-
-  if (!order) {
-    return (
-      <div style={{ padding: '48px', textAlign: 'center' }}>
-        <div style={{ color: 'var(--danger)', marginBottom: '16px' }}>订单不存在或已被删除</div>
-        <button onClick={onBack} className="btn btn-secondary">返回订单列表</button>
-      </div>
-    );
-  }
-
-  const activeOrder = viewingRevision || order;
-  const isHistoricalView = !!viewingRevision;
-
-  const isDraft = activeOrder.status === 'draft';
-  const isConfirmed = activeOrder.status === 'confirmed';
-  const isVoided = activeOrder.status === 'voided';
-  const isDelivered = activeOrder.deliveryStatus === 'delivered';
-
-  // Separate normal lines and return history lines
-  const normalLines = activeOrder.lines.filter(l => l.kind !== 'return_history');
-  const returnHistoryLines = activeOrder.lines.filter(l => l.kind === 'return_history');
-
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', paddingBottom: isAdmin && isDraft && !isHistoricalView ? '90px' : '24px' }}>
-      {/* Historical Revision Snapshot Banner */}
-      {isHistoricalView && (
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 18px', background: 'var(--accent-subtle)', border: '1px solid var(--accent)', borderRadius: 'var(--radius-sm)', color: 'var(--accent)' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <ClipboardIcon size={20} />
-            <div>
-              <div style={{ fontWeight: 700, fontSize: '14px' }}>
-                【历史版本只读快照 - 版本号 #v{viewingRevision.revisionNo}】
-              </div>
-              <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                更新时间: {formatShanghaiInstant(viewingRevision.updatedAt)} · 变更原因: {revisions.find(r => r.revisionId === viewingRevision.revisionId)?.changeReason || '历史更正记录'}
-              </div>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={handleBackToCurrent}
-            className="btn btn-primary btn-sm"
-          >
-            ← 返回当前生效版本 (v{order.revisionNo})
-          </button>
-        </div>
-      )}
-
-      {/* Top Header & Actions */}
-      <div className="page-header-responsive order-detail-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
-        <div className="order-detail-header-main" style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
-          <button onClick={onBack} className="btn btn-secondary btn-sm">
-            ← 返回列表
-          </button>
-          <div className="order-detail-title-block" style={{ minWidth: 0 }}>
-            <div className="order-detail-title-row" style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', minWidth: 0 }}>
-              <h1 className="order-detail-order-no" style={{ fontSize: '20px', fontWeight: 700, color: 'var(--text-main)', letterSpacing: '-0.3px', minWidth: 0, overflowWrap: 'anywhere' }}>
-                订单 {activeOrder.orderNo}
-              </h1>
-              {isDraft && <span className="badge badge-warning">草稿</span>}
-              {isConfirmed && <span className="badge badge-success">已确认</span>}
-              {isVoided && <span className="badge badge-danger">已作废</span>}
-              <span className="badge badge-default">版本 v{activeOrder.revisionNo}</span>
-              {isHistoricalView && <span className="badge badge-accent">历史只读</span>}
-            </div>
-            <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
-              创建时间: {formatShanghaiInstant(activeOrder.createdAt)}
-            </div>
-          </div>
-        </div>
-
-        {/* Action Buttons with strict role-based and status gating */}
-        <div className="page-header-actions order-detail-actions" style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', minWidth: 0 }}>
-          {isHistoricalView ? (
-            <button onClick={handleBackToCurrent} className="btn btn-primary btn-sm">
-              ← 返回当前生效版本 (v{order.revisionNo})
-            </button>
-          ) : (
-            <>
-              {isAdmin && isConfirmed && (
-                <>
-                  <button onClick={() => onEditOrder(order.id)} className="btn btn-secondary">
-                    <EditIcon size={16} />
-                    <span>更正改单</span>
-                  </button>
-                  <button onClick={() => setReturnModalOpen(true)} className="btn btn-secondary">
-                    <span>部分退货</span>
-                  </button>
-                  <button onClick={handleToggleDelivery} className="btn btn-secondary">
-                    <TruckIcon size={16} />
-                    <span>{isDelivered ? '标为未配送' : '确认已配送'}</span>
-                  </button>
-                </>
-              )}
-
-              {/* Void allowed strictly for confirmed & not_delivered orders. Drafts must NEVER show void. */}
-              {isAdmin && isConfirmed && !isDelivered && !isVoided && (
-                <button onClick={() => setVoidModalOpen(true)} className="btn btn-danger btn-sm">
-                  <TrashIcon size={14} />
-                  <span>作废订单</span>
-                </button>
-              )}
-            </>
-          )}
-
-          <button onClick={() => onPrintOrder(order.id, viewingRevisionId || undefined)} className="btn btn-accent">
-            <PrinterIcon size={16} />
-            <span>打印配送单</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Notifications */}
-      {actionError && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 14px', background: 'var(--danger-bg)', border: '1px solid var(--danger-border)', borderRadius: 'var(--radius-sm)', color: 'var(--danger)', fontSize: '13px' }}>
-          <AlertCircleIcon size={16} />
-          <span>{actionError}</span>
-        </div>
-      )}
-      {actionSuccess && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 14px', background: 'var(--success-bg)', border: '1px solid var(--success-border)', borderRadius: 'var(--radius-sm)', color: 'var(--success)', fontSize: '13px' }}>
-          <CheckIcon size={16} />
-          <span>{actionSuccess}</span>
-        </div>
-      )}
-
-      {/* Overview Cards Grid */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '14px' }}>
-        {/* Customer & Address */}
-        <div className="card">
-          <div className="card-body" style={{ padding: '14px 16px' }}>
-            <span style={{ fontSize: '11px', color: 'var(--text-subtle)', display: 'block' }}>配送客户</span>
-            <div style={{ fontWeight: 600, fontSize: '14px', color: 'var(--text-main)', marginTop: '2px' }}>
-              {activeOrder.deliverySnapshot?.customerName || '客户门店'}
-            </div>
-            <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
-              联系人: {activeOrder.deliverySnapshot?.contactName || '无'} ({activeOrder.deliverySnapshot?.phone || '—'})
-            </div>
-            <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-              地址: {activeOrder.deliverySnapshot?.address || '自提'}
-            </div>
-          </div>
-        </div>
-
-        {/* Financial Summary */}
-        <div className="card">
-          <div className="card-body" style={{ padding: '14px 16px' }}>
-            <span style={{ fontSize: '11px', color: 'var(--text-subtle)', display: 'block' }}>订单金额</span>
-            <div className="tabular-nums" style={{ fontWeight: 700, fontSize: '18px', color: 'var(--accent)', marginTop: '2px' }}>
-              ¥{activeOrder.totalAmount}
-            </div>
-            <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '4px' }}>
-              商品小计: ¥{activeOrder.subtotalAmount} · 优惠: ¥{activeOrder.discountAmount} · 抹零: ¥{activeOrder.roundOffAmount}
-            </div>
-            {Number(activeOrder.returnAmount) > 0 && (
-              <div style={{ fontSize: '11px', color: 'var(--danger)', marginTop: '2px' }}>
-                累计退货冲减: -¥{activeOrder.returnAmount}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Operational Status */}
-        <div className="card">
-          <div className="card-body" style={{ padding: '14px 16px' }}>
-            <span style={{ fontSize: '11px', color: 'var(--text-subtle)', display: 'block' }}>履约与打印状态</span>
-            <div style={{ display: 'flex', gap: '8px', marginTop: '6px' }}>
-              {isDelivered ? (
-                <span className="badge badge-info">已配送 ({activeOrder.deliveredAt ? formatShanghaiDate(activeOrder.deliveredAt) : ''})</span>
-              ) : (
-                <span className="badge badge-default">未配送</span>
-              )}
-              {activeOrder.currentRevisionPrintStatus === 'user_confirmed' ? (
-                <span className="badge badge-success">出纸已确认</span>
-              ) : (
-                <span className="badge badge-default">未出纸</span>
-              )}
-            </div>
-            {activeOrder.remark && (
-              <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '8px' }}>
-                备注: {activeOrder.remark}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Admin Only: Cost & Profit */}
-        {isAdmin && 'costAmount' in activeOrder && (
-          <div className="card">
-            <div className="card-body" style={{ padding: '14px 16px' }}>
-              <span style={{ fontSize: '11px', color: 'var(--text-subtle)', display: 'block' }}>核算成本与毛利 (管理员)</span>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginTop: '2px' }}>
-                <div>
-                  <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>成本: </span>
-                  <strong className="tabular-nums">¥{(activeOrder as OrderAdmin).costAmount}</strong>
-                </div>
-                <div>
-                  <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>毛利: </span>
-                  <strong className="tabular-nums" style={{ color: Number((activeOrder as OrderAdmin).grossProfit) >= 0 ? 'var(--success)' : 'var(--danger)' }}>
-                    ¥{(activeOrder as OrderAdmin).grossProfit}
-                  </strong>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Tabs */}
-      <div style={{ display: 'flex', gap: '8px', borderBottom: '1px solid var(--border-default)', paddingBottom: '2px' }}>
-        {[
-          { id: 'lines' as const, label: `商品明细 (${order.lines.length})` },
-          ...(isAdmin ? [{ id: 'returns' as const, label: `退货与返库记录 (${returns.length})` }] : []),
-          { id: 'revisions' as const, label: `版本历史 (${revisions.length})` },
-        ].map(t => (
-          <button
-            key={t.id}
-            onClick={() => setActiveTab(t.id)}
-            className={`btn btn-sm ${activeTab === t.id ? 'btn-primary' : 'btn-ghost'}`}
-            style={{ borderRadius: 'var(--radius-sm) var(--radius-sm) 0 0' }}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
-
-      {/* Tab 1: Product Lines Table */}
-      {activeTab === 'lines' && (
-        <div className="table-container">
-          <table className="table">
-            <thead>
-              <tr>
-                <th>#</th>
-                <th>商品名称 / 规格</th>
-                <th>出货仓</th>
-                <th>销售单位</th>
-                <th className="text-right">销售数量</th>
-                <th className="text-right">基础数量</th>
-                <th className="text-right">成交单价</th>
-                <th className="text-right">小计金额</th>
-                <th className="text-right">已退基础量</th>
-                {isAdmin && 'costAmount' in order && <th className="text-right">批次成本</th>}
-                {isAdmin && 'grossProfit' in order && <th className="text-right">毛利</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {normalLines.map((line, idx) => (
-                <tr key={line.id}>
-                  <td>{idx + 1}</td>
-                  <td>
-                    <div style={{ fontWeight: 600 }}>{line.productName}</div>
-                    <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>{line.specification}</div>
-                  </td>
-                  <td>{line.warehouseName}</td>
-                  <td>{line.unitName}</td>
-                  <td className="tabular-nums text-right">{line.quantity ?? '—'}</td>
-                  <td className="tabular-nums text-right">{line.quantityBase}</td>
-                  <td className="tabular-nums text-right">¥{line.unitPrice}</td>
-                  <td className="tabular-nums text-right" style={{ fontWeight: 600 }}>¥{line.netAmount}</td>
-                  <td className="tabular-nums text-right" style={{ color: (line.returnedQuantityBase || 0) > 0 ? 'var(--danger)' : 'var(--text-subtle)' }}>
-                    {line.returnedQuantityBase || 0}
-                  </td>
-                  {isAdmin && 'costAmount' in line && (
-                    <td className="tabular-nums text-right">¥{(line as OrderLineAdmin).costAmount}</td>
-                  )}
-                  {isAdmin && 'grossProfit' in line && (
-                    <td className="tabular-nums text-right" style={{ color: Number((line as OrderLineAdmin).grossProfit) >= 0 ? 'var(--success)' : 'var(--danger)' }}>
-                      ¥{(line as OrderLineAdmin).grossProfit}
-                    </td>
-                  )}
-                </tr>
-              ))}
-
-              {/* Read-only Return History Lines */}
-              {returnHistoryLines.length > 0 && (
-                <>
-                  <tr style={{ background: 'var(--bg-surface-subtle)' }}>
-                    <td colSpan={11} style={{ fontWeight: 600, fontSize: '12px', color: 'var(--text-muted)' }}>
-                      —— 已退货历史段（严格只读） ——
-                    </td>
-                  </tr>
-                  {returnHistoryLines.map((line, idx) => (
-                    <tr key={line.id} style={{ opacity: 0.75, backgroundColor: 'var(--bg-surface-subtle)' }}>
-                      <td>{idx + 1}</td>
-                      <td>
-                        <div style={{ fontWeight: 600 }}>{line.productName}</div>
-                        <div style={{ fontSize: '11px', color: 'var(--danger)' }}>已退部分段 (只读)</div>
-                      </td>
-                      <td>{line.warehouseName}</td>
-                      <td>{line.unitName}</td>
-                      <td className="tabular-nums text-right">{line.quantity ?? '—'}</td>
-                      <td className="tabular-nums text-right">{line.quantityBase}</td>
-                      <td className="tabular-nums text-right">¥{line.unitPrice}</td>
-                      <td className="tabular-nums text-right">¥{line.netAmount}</td>
-                      <td className="tabular-nums text-right">{line.returnedQuantityBase || line.quantityBase}</td>
-                      {isAdmin && 'costAmount' in line && <td className="tabular-nums text-right">¥{(line as OrderLineAdmin).costAmount}</td>}
-                      {isAdmin && 'grossProfit' in line && <td className="tabular-nums text-right">¥{(line as OrderLineAdmin).grossProfit}</td>}
-                    </tr>
-                  ))}
-                </>
-              )}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {/* Tab 2: Returns & Restocks History (Admin Only) */}
-      {activeTab === 'returns' && isAdmin && (
-        <div className="table-container">
-          <table className="table">
-            <thead>
-              <tr>
-                <th>退货单号</th>
-                <th>退货商业信用</th>
-                <th>已发生现金退款</th>
-                <th>原成本冲减</th>
-                <th>返库状态</th>
-                <th>登记时间</th>
-                <th className="text-right">操作</th>
-              </tr>
-            </thead>
-            <tbody>
-              {returns.length === 0 ? (
-                <tr>
-                  <td colSpan={7} style={{ textAlign: 'center', padding: '24px', color: 'var(--text-subtle)' }}>
-                    暂无退货记录
-                  </td>
-                </tr>
-              ) : (
-                returns.map(ret => {
-                  let totalBase = 0;
-                  let restockedBase = 0;
-                  let hasPendingRestock = false;
-
-                  for (const l of ret.lines) {
-                    if (l.restockDisposition !== 'not_returning') {
-                      for (const a of l.allocations) {
-                        totalBase += a.quantityBase;
-                        restockedBase += a.restockedQuantityBase;
-                        if (a.quantityBase > a.restockedQuantityBase) {
-                          hasPendingRestock = true;
-                        }
-                      }
-                    }
-                  }
-
-                  const canRestock = ret.status === 'confirmed' && hasPendingRestock;
-
-                  return (
-                    <tr key={ret.id}>
-                      <td style={{ fontWeight: 600 }}>{ret.returnNo}</td>
-                      <td className="tabular-nums" style={{ color: 'var(--danger)', fontWeight: 600 }}>
-                        ¥{ret.returnAmount}
-                      </td>
-                      <td className="tabular-nums">
-                        ¥{ret.refundedAmount}
-                      </td>
-                      <td className="tabular-nums" style={{ color: 'var(--text-muted)' }}>
-                        ¥{ret.costCreditAmount}
-                      </td>
-                      <td>
-                        {ret.status === 'absorbed_by_void' ? (
-                          <span className="badge badge-default">作废吸收 (不再返库)</span>
-                        ) : totalBase === 0 ? (
-                          <span className="badge badge-default">明确报损 (免返库)</span>
-                        ) : restockedBase >= totalBase ? (
-                          <span className="badge badge-success">已全量返库 ({restockedBase}/{totalBase})</span>
-                        ) : (
-                          <span className="badge badge-warning">待返库 ({restockedBase}/{totalBase})</span>
-                        )}
-                      </td>
-                      <td style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                        {formatShanghaiInstant(ret.confirmedAt)}
-                      </td>
-                      <td className="text-right">
-                        {canRestock && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSelectedReturnForRestock(ret);
-                              setRestockModalOpen(true);
-                            }}
-                            className="btn btn-secondary btn-sm"
-                          >
-                            办理返库
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {/* Tab 3: Revisions History */}
-      {activeTab === 'revisions' && (
-        <div className="table-container">
-          <table className="table">
-            <thead>
-              <tr>
-                <th>版本号</th>
-                <th>变更原因</th>
-                <th>变更时间</th>
-                <th>操作</th>
-              </tr>
-            </thead>
-            <tbody>
-              {revisions.length === 0 ? (
-                <tr>
-                  <td colSpan={4} style={{ textAlign: 'center', padding: '24px', color: 'var(--text-subtle)' }}>
-                    暂无历史更正版本
-                  </td>
-                </tr>
-              ) : (
-                revisions.map(rev => {
-                  const isCurrent = rev.isCurrent || rev.revisionNo === order.revisionNo;
-                  const isViewingThis = viewingRevision && viewingRevision.revisionId === rev.revisionId;
-
-                  return (
-                    <tr key={rev.revisionId}>
-                      <td style={{ fontWeight: 600 }}>
-                        v{rev.revisionNo}
-                        {isCurrent && <span className="badge badge-success" style={{ marginLeft: '6px', fontSize: '10px' }}>当前生效</span>}
-                      </td>
-                      <td>{rev.changeReason}</td>
-                      <td style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                        {formatShanghaiInstant(rev.createdAt)}
-                      </td>
-                      <td>
-                        {isViewingThis ? (
-                          <span className="badge badge-accent" style={{ fontSize: '11px' }}>正在查看此快照</span>
-                        ) : isCurrent && !isHistoricalView ? (
-                          <span style={{ fontSize: '12px', color: 'var(--text-subtle)' }}>当前版本</span>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => handleViewRevision(rev.revisionId)}
-                            className="btn btn-secondary btn-sm"
-                            disabled={loadingRevision}
-                          >
-                            查看此版本快照
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {/* Bottom Sticky Action Bar for Draft Confirmation */}
-      {isAdmin && isDraft && !isHistoricalView && (
-        <div className="order-bottom-actions-bar">
-          <div className="order-bottom-actions-inner">
-            <div className="order-bottom-summary-text">
-              <span>草稿状态 · 合计金额: <strong>¥{activeOrder.totalAmount}</strong></span>
-            </div>
-            <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
-              <button
-                type="button"
-                onClick={handleConfirmOrder}
-                className="btn btn-primary"
-              >
-                <CheckIcon size={16} />
-                <span>确认开单记账</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Void Modal */}
-      {voidModalOpen && (
-        <div className="modal-overlay">
-          <div className="modal-content" style={{ maxWidth: '440px' }}>
-            <div className="modal-header">
-              <span style={{ fontWeight: 600 }}>作废未配送订单</span>
-              <button onClick={() => setVoidModalOpen(false)} className="btn btn-ghost btn-sm">✕</button>
-            </div>
-            <form onSubmit={handleVoidOrder}>
-              <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                <p style={{ fontSize: '13px', color: 'var(--text-muted)' }}>
-                  作废将自动回补未配送的库存锁定量，冲销本单未结算应收账款。已发生的现金实收将作为客户余额予以保留。
-                </p>
-                <div>
-                  <label style={{ display: 'block', fontSize: '12px', fontWeight: 500, marginBottom: '4px' }}>
-                    作废原因 <span style={{ color: 'var(--danger)' }}>*</span>
-                  </label>
-                  <input
-                    type="text"
-                    className="input"
-                    required
-                    placeholder="请输入作废原因..."
-                    value={voidReason}
-                    onChange={e => {
-                      voidKeyRef.current = api.generateIdempotencyKey();
-                      setVoidReason(e.target.value);
-                    }}
-                  />
-                </div>
-              </div>
-              <div className="modal-footer">
-                <button type="button" onClick={() => setVoidModalOpen(false)} className="btn btn-secondary">
-                  取 消
-                </button>
-                <button type="submit" className="btn btn-danger" disabled={submittingVoid}>
-                  {submittingVoid ? '正在作废...' : '确认作废'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Return Modal */}
-      <OrderReturnModal
-        isOpen={returnModalOpen}
-        onClose={() => setReturnModalOpen(false)}
-        order={order}
-        onReturnSuccess={() => {
-          setActionSuccess('退货已办理成功！');
-          void loadOrder();
-        }}
-      />
-
-      {/* Restock Modal */}
-      {selectedReturnForRestock && (
-        <RestockModal
-          isOpen={restockModalOpen}
-          onClose={() => {
-            setRestockModalOpen(false);
-            setSelectedReturnForRestock(null);
-          }}
-          salesReturn={selectedReturnForRestock}
-          onRestockSuccess={() => {
-            setActionSuccess('商品返库入库已成功登记！');
-            void loadOrder();
-          }}
-        />
-      )}
+function Merchandise({ order, mobile }: { order: OrderAny; mobile: boolean }) {
+  const multi = new Set(order.lines.map(l => l.warehouseId)).size > 1;
+  const name = (l: OrderLineAny) => <>
+    <strong>{l.productName}</strong>
+    {l.kind === 'return_history' && <Tag>已退货历史段（只读）</Tag>}
+    {multi && <small>{l.warehouseName}</small>}
+    {l.multiplierBase !== 1 && <small>基础数量 {l.quantityBase}</small>}
+    {l.returnedQuantityBase > 0 && <small>已退 {l.returnedQuantityBase} 基础单位</small>}
+  </>;
+  const address = order.deliverySnapshot;
+  return <>
+    <Descriptions className="od-info" size="small" column={mobile ? 1 : 2} colon={false} items={[
+      { key: 'customer', label: '客户', children: address.customerName || '—' },
+      { key: 'issuer', label: '开单人', children: order.issuerName || '—' },
+      { key: 'warehouse', label: '仓库', children: multi ? '多仓' : order.lines[0]?.warehouseName || '—' },
+      { key: 'recipient', label: '收货人', children: address.contactName || '—' },
+      { key: 'date', label: order.confirmedAt ? '出库日期' : '创建日期', children: formatShanghaiDate(order.confirmedAt ?? order.createdAt) },
+      { key: 'mobile', label: '配送电话', children: address.phone || '—' },
+      { key: 'phone', label: '客户电话', children: order.customerPhone || '—' },
+      { key: 'created', label: '创建时间', children: formatShanghaiInstant(order.createdAt) },
+      { key: 'address', label: '地址', span: 'filled', children: address.address || '—' },
+      { key: 'note', label: '备注', span: 'filled', children: order.remark || '—' },
+    ]} />
+    {mobile ? order.lines.map(l => <article key={l.id} className="od-line">
+      <div><small>{l.productCode || '—'}</small>{name(l)}<small>{l.specification || '—'} · 单价 ¥{l.unitPrice}</small></div>
+      <div>× {l.quantity ?? l.quantityBase} {l.unitName}<strong>¥{l.netAmount}</strong></div>
+      {l.remark && <div>{l.remark}</div>}
+    </article>) : <Table<OrderLineAny> size="small" rowKey="id" dataSource={order.lines} pagination={false} scroll={{ x: 740 }}
+      tableLayout="fixed" columns={[
+        { title: '商品编码', width: '12%', render: (_, l) => l.productCode || '—' },
+        { title: '商品名称', width: '20%', render: (_, l) => name(l) },
+        { title: '规格', width: '12%', render: (_, l) => l.specification || '—' },
+        { title: '单位', width: '7%', dataIndex: 'unitName' },
+        { title: '数量', width: '9%', align: 'right', render: (_, l) => l.quantity ?? l.quantityBase },
+        { title: '单价', width: '12%', align: 'right', dataIndex: 'unitPrice' },
+        { title: '金额', width: '13%', align: 'right', render: (_, l) => <strong>{l.netAmount}</strong> },
+        { title: '备注', render: (_, l) => l.remark || '—' },
+      ]} />}
+    <div className="od-totals">
+      <span>商品小计 ¥{order.subtotalAmount}</span><span>优惠 ¥{order.discountAmount}</span><span>抹零 ¥{order.roundOffAmount}</span>
+      <strong>成交合计 ¥{order.totalAmount}</strong>
     </div>
-  );
+  </>;
+}
+
+function PrintState({ order }: { order: OrderAny }) {
+  const summary = order.printSummary;
+  if (!summary) return <Tag>{order.currentRevisionPrintStatus === 'user_confirmed' ? '已打印' : '打印统计暂缺'}</Tag>;
+  const attempt = summary.lastAttemptStatus;
+  return <>
+    <Tag color={summary.status === 'printed' ? 'green' : summary.status === 'reprint_required' ? 'orange' : 'default'}>
+      {printStatus[summary.status]}
+    </Tag>
+    <span>累计打印 {summary.confirmedCount} 次{summary.lastConfirmedAt && ' · 最后确认 ' + formatShanghaiInstant(summary.lastConfirmedAt)}</span>
+    {attempt && attempt !== 'user_confirmed' && <span>最近一次{resultLabels[attempt]}</span>}
+  </>;
+}
+
+export function OrderDetailPage(props: OrderDetailPageProps) {
+  const { isAdmin, user } = useAuth();
+  // 切单或降权立即卸载旧内容，防止旧版本和管理员记录短暂出现在下一单。
+  return <Detail key={[props.orderId, props.initialRevisionId, user?.id, isAdmin].join(':')} {...props} isAdmin={isAdmin} />;
+}
+
+function Detail({ orderId, initialRevisionId, embedded, onBack, onChanged, onEditOrder, onPrintOrder, isAdmin }:
+  OrderDetailPageProps & { isAdmin: boolean }) {
+  const [revision, setRevision] = useState(initialRevisionId);
+  const [refresh, setRefresh] = useState(0);
+  const [order, setOrder] = useState<OrderAny>();
+  const [error, setError] = useState('');
+  const [settlement, setSettlement] = useState<OrderSettlementDetail>();
+  const [settlementError, setSettlementError] = useState('');
+  const [tab, setTab] = useState<string>();
+  const [dialog, setDialog] = useState<'pay' | 'return' | 'void'>();
+  const [restock, setRestock] = useState<SalesReturn>();
+  const mobile = !Grid.useBreakpoint().md;
+
+  function reload() {
+    setOrder(undefined);
+    setSettlement(undefined);
+    setError('');
+    setSettlementError('');
+    setRefresh(n => n + 1);
+    status.clearError();
+  }
+  // 在批量登记部分成功后保留弹窗，其余记录依然可以重试。
+  function printChanged() {
+    setRefresh(n => n + 1);
+    onChanged?.();
+  }
+  function changed() {
+    reload();
+    onChanged?.();
+  }
+  function view(id?: string) {
+    setRevision(id);
+    setTab(undefined);
+    reload();
+  }
+  function closeDialog() { setDialog(undefined); }
+  const status = useOrderAction(closeDialog, changed);
+  useEffect(() => {
+    let active = true;
+    async function load() {
+      const data = revision ? await api.getOrderRevision(orderId, revision) : await api.getOrder(orderId);
+      if (!active) return;
+      setError('');
+      setSettlement(undefined);
+      setSettlementError('');
+      setOrder(data);
+      if (!isAdmin || revision || !data.isCurrentRevision || data.status !== 'confirmed') return;
+      try {
+        const payment = await api.getOrderSettlement(orderId);
+        if (payment.orderVersion !== data.version || payment.customerId !== data.customerId || payment.orderId !== data.id) {
+          throw new Error('订单已变更，请刷新后重新核对本单结算。');
+        }
+        if (active) setSettlement(payment);
+      } catch (e) {
+        if (active) setSettlementError(errorText(e));
+      }
+    }
+    void load().catch(e => { if (active) setError(errorText(e)); });
+    return () => { active = false; };
+  }, [orderId, isAdmin, revision, refresh]);
+
+  if (!order) return <div className="od-loading">
+    {error ? <Alert type="error" title={error} action={<Button onClick={reload}>重试</Button>} /> : <Spin />}
+    {revision && <Button onClick={() => view()}>返回当前生效版本</Button>}
+    {!embedded && <Button onClick={onBack}>返回列表</Button>}
+  </div>;
+
+  const { status: state, deliveryStatus, revisionNo } = order;
+  const history = !!revision || !order.isCurrentRevision;
+  const manage = isAdmin && !history && 'accountChanges' in order;
+  const confirmed = state === 'confirmed';
+  const draft = state === 'draft';
+  const delivered = deliveryStatus === 'delivered';
+  const canChange = manage && confirmed;
+  const canPay = canChange && settlement && settlement.summary.paymentStatus !== 'settled';
+
+  const working = status.modal.confirmLoading;
+  const changeStatus = () => status.submit(async key => {
+    const expectedVersion = order.version;
+    if (draft) return (await api.confirmOrder(orderId, { expectedVersion }, key)).status === 'confirmed';
+    const deliveryStatus = delivered ? 'not_delivered' : 'delivered';
+    return (await api.setDeliveryStatus(orderId, { expectedVersion, deliveryStatus }, key)).deliveryStatus === deliveryStatus;
+  });
+  const more: MenuProps['items'] = [];
+  if (mobile) more.push({ key: 'refresh', label: '刷新', onClick: changed });
+  if (canChange) {
+    if (mobile) {
+      if (embedded) more.push({ key: 'edit', label: '编辑', onClick: () => onEditOrder(orderId) });
+      more.push({ key: 'return', label: '退货', onClick: () => setDialog('return') });
+    }
+    more.push({ key: 'delivery', label: delivered ? '标为未配送' : '确认已配送', onClick: changeStatus });
+    if (!delivered) more.push({ key: 'void', label: '作废订单', danger: true, onClick: () => setDialog('void') });
+  }
+  const toolbar = <div className="od-actions">
+    {!mobile && <Button type="text" icon={<ReloadOutlined />} disabled={working} onClick={changed}>刷新</Button>}
+    {confirmed && <Button disabled={working} icon={!mobile && <PrinterOutlined />} onClick={() => onPrintOrder(orderId, revision)}>打印预览</Button>}
+    {canChange && (!mobile || !embedded) && <Button type="text" disabled={status.locked} icon={!mobile && <EditOutlined />}
+      onClick={() => onEditOrder(orderId)}>{embedded ? '编辑' : '更正改单'}</Button>}
+    {canPay && <Button disabled={status.locked} type="primary" autoInsertSpace={false} icon={!mobile && <CreditCardOutlined />}
+      onClick={() => { setTab('pay'); setDialog('pay'); }}>收款</Button>}
+    {canChange && !mobile && <Button type="text" disabled={status.locked} icon={<RollbackOutlined />} onClick={() => setDialog('return')}>退货</Button>}
+    {mobile && more.length === 1 ? <Button icon={<ReloadOutlined />} onClick={changed}>刷新</Button> :
+      !!more.length && <Dropdown trigger={['click']} menu={{ items: more }} disabled={status.locked}>
+      <Button autoInsertSpace={false} loading={working}>更多{!mobile && <DownOutlined />}</Button>
+    </Dropdown>}
+  </div>;
+
+  const tabs: NonNullable<TabsProps['items']> = [];
+  if (canChange) tabs.push({ key: 'pay', label: '收款记录', children: settlement
+    ? <OrderSettlementPanel detail={settlement} open={dialog === 'pay'} onClose={closeDialog} onChanged={changed} />
+    : !settlementError && <Spin /> });
+  if (manage && !draft) tabs.push({ key: 'returns', label: '退货记录', children:
+    <Records load={() => collectAllPages(query => api.listOrderReturns(orderId, query))}>
+      {items => <OrderReturnHistory items={items} onRestock={setRestock} />}
+    </Records> });
+  if (manage) tabs.push({ key: 'operations', label: '操作记录', children:
+    <Records load={() => collectAllPages(query => api.listOrderOperations(orderId, query))}>
+      {items => <Table size="small" rowKey="id" dataSource={items} pagination={pagination(items.length)} tableLayout="fixed"
+        columns={[
+          { title: '操作时间', render: (_, op) => formatShanghaiInstant(op.recordedAt) },
+          { title: '操作人', render: (_, op) => op.actorName || '—' },
+          { title: '操作', render: (_, op) => operationLabels[op.action] ?? op.action },
+        ]} />}
+    </Records> });
+  tabs.push({ key: 'versions', label: '版本记录', children:
+    <Records load={async () => (await listAllOrderRevisions(orderId)).sort((a, b) => b.revisionNo - a.revisionNo)}>
+      {items => <Table size="small" rowKey="revisionId" dataSource={items} pagination={pagination(items.length)} tableLayout="fixed"
+        columns={[
+          { title: '版本号', width: mobile ? 64 : '18%', render: (_, r) => <>v{r.revisionNo} {r.isCurrent && <Tag color="green">当前</Tag>}</> },
+          { title: '变更原因与时间', render: (_, r) => <>{r.changeReason}<small>{formatShanghaiInstant(r.createdAt)}</small></> },
+          { title: '操作', width: mobile ? 82 : 154, render: (_, r) => r.revisionId === order.revisionId ? '正在查看' :
+            <Button type="link" size="small" onClick={() => view(r.isCurrent ? undefined : r.revisionId)}>
+              {mobile ? '查看' : '查看此版本快照'}
+            </Button> },
+        ]} />}
+    </Records> });
+  tabs.push({ key: 'print', label: '打印记录', children:
+    !history ? <PrintHistory orderId={orderId} onChanged={printChanged} /> :
+    <Records load={async () => (await collectAllPages(query => api.listPrintJobs(orderId, query)))
+      .filter(job => job.orderRevisionId === order.revisionId)}>
+      {items => <Table<PrintJob> size="small" rowKey="id" dataSource={items} pagination={pagination(items.length)} tableLayout="fixed"
+        columns={[
+          { title: '请求时间', render: (_, job) => formatShanghaiInstant(job.requestedAt) },
+          { title: '模板版本', render: (_, job) => <span title={job.templateVersionId}>{job.templateVersionId.slice(0, 8)}</span> },
+          { title: '结果', render: (_, job) => resultLabels[job.status] },
+        ]} />}
+    </Records> });
+
+  return <section className={'order-detail tabular-nums' + (embedded ? ' od-embedded' : '')}>
+    <header>
+      {!embedded && <Button icon={<ArrowLeftOutlined />} size="small" onClick={onBack}>返回列表</Button>}
+      <h1>订单 {order.orderNo}</h1><span>v{revisionNo}</span>
+      {!mobile && toolbar}
+    </header>
+    {history && <Alert type="info" title={'【历史版本只读快照 · 版本号 #v' + revisionNo + '】'}
+      description="订单、配送及打印状态显示当前情况。" action={<Button onClick={() => view()}>返回当前生效版本</Button>} />}
+    <div className="od-status">
+      <Tag color={draft ? 'gold' : confirmed ? 'green' : 'red'}>{draft ? '草稿' : confirmed ? '已确认' : '已作废'}</Tag>
+      <Tag color={confirmed ? 'blue' : 'default'}>{delivered ? '已配送 ' + formatShanghaiDate(order.deliveredAt) : confirmed ? '待配送' : '未配送'}</Tag>
+      {settlement && <Tag color={canPay ? 'orange' : 'green'}>{canPay ? '未收 ¥' + settlement.summary.outstandingAmount : '已结清'}</Tag>}
+      <PrintState order={order} />
+    </div>
+    {error && <Alert type="warning" title={'更新失败 · ' + error} action={<Button onClick={changed}>刷新</Button>} />}
+    {status.failure && <Alert type="warning" title={status.failure.message} action={<>
+      {status.failure.retry && <Button loading={working} onClick={changeStatus}>重试原请求</Button>}
+      <Button disabled={working} onClick={changed}>刷新</Button>
+    </>} />}
+    {settlementError && <Alert type="warning" title={'结算信息暂不可用 · ' + settlementError} action={<Button onClick={changed}>刷新</Button>} />}
+    <Merchandise order={order} mobile={mobile} />
+    {manage && order.returnAmount !== '0.00' && <div className="od-credit">累计退货冲减: -¥{order.returnAmount}</div>}
+    <Tabs destroyOnHidden items={tabs} activeKey={tabs.some(t => t.key === tab) ? tab : tabs[0]?.key} onChange={setTab} tabBarGutter={mobile ? 18 : 28} />
+    {isAdmin && 'costAmount' in order && <Collapse size="small" items={[{
+      key: 'cost', label: '成本与毛利', children: <>
+        <p>成本 ¥{order.costAmount} · 毛利 ¥{order.grossProfit}</p>
+        <Table size="small" tableLayout="fixed" rowKey="id" dataSource={order.lines} pagination={pagination(order.lines.length)}
+          columns={[
+            { title: '商品与仓库', render: (_, l) => <>{l.productName}<small>{l.warehouseName}</small></> },
+            { title: '批次成本', align: 'right', dataIndex: 'costAmount' },
+            { title: '毛利', align: 'right', dataIndex: 'grossProfit' },
+          ]} />
+      </>,
+    }]} />}
+    {mobile && !(manage && draft) && toolbar}
+    {manage && draft && <footer className="order-bottom-actions-bar">
+      <span className="order-bottom-summary-text">草稿状态 · 合计 ¥{order.totalAmount}</span>
+      <Button type="primary" loading={working} disabled={status.locked} onClick={changeStatus}>确认开单记账</Button>
+    </footer>}
+    {canChange && <>
+      <OrderReturnModal order={order} isOpen={dialog === 'return'} onClose={closeDialog} onConflict={changed}
+        onReturnSuccess={() => { setTab('returns'); changed(); void message.success('退货已确认'); }} />
+      <OrderVoidModal order={order} isOpen={dialog === 'void'} onClose={closeDialog} onConflict={changed}
+        onSuccess={() => { setTab('operations'); changed(); void message.success('订单已作废'); }} />
+      {restock && <RestockModal isOpen salesReturn={restock} onClose={() => setRestock(undefined)} onRestockSuccess={changed} />}
+    </>}
+  </section>;
 }

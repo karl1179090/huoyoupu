@@ -475,7 +475,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 按角色投影的全部订单列表 */
+        /**
+         * 按角色投影的全部订单列表
+         * @description from 与 to 为含时区的时间戳，左闭右开。按上海自然日筛选时传起日零点与结束日次日零点。草稿使用创建时间，其他订单使用确认时间。
+         */
         get: operations["listOrders"];
         put?: never;
         /** 建立不记账草稿 */
@@ -1022,6 +1025,128 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/orders/{orderId}/operations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 管理员查看本单操作记录，不返回原始审计快照 */
+        get: operations["listOrderOperations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orders/{orderId}/settlement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询当前订单的结算、可抵扣金额与核销记录 */
+        get: operations["getOrderSettlement"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orders/{orderId}/settlements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 为已确认订单定向收款或抵扣余额 */
+        post: operations["settleOrder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/order-lines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 按当前版本逐行分页，汇总命中行成交净额与退货冲减
+         * @description from 与 to 为含时区的时间戳，左闭右开。按上海自然日筛选时传起日零点与结束日次日零点。草稿使用创建时间，其他订单使用确认时间。
+         */
+        get: operations["listOrderLines"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/print-batches/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 按选择顺序只读预览，不生成任务 */
+        post: operations["previewPrintBatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/print-batches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 原子创建批次及逐单请求，冲突时返回相关订单 */
+        post: operations["createPrintBatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/print-batches/{batchId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 发起人或管理员恢复批次及逐单状态 */
+        get: operations["getPrintBatch"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1513,6 +1638,9 @@ export interface components {
             restockDisposition: "pending" | "not_returning";
             restockedQuantityBase: components["schemas"]["Quantity"];
             allocations: components["schemas"]["ReturnAllocationRead"][];
+            productName?: string;
+            unitName?: string;
+            warehouseName?: string;
         };
         SalesReturn: {
             id: components["schemas"]["Id"];
@@ -1530,6 +1658,7 @@ export interface components {
             lines: components["schemas"]["ReturnLineRead"][];
             customerIdAtConfirmation: components["schemas"]["Id"];
             customerNameAtConfirmation: string;
+            reason?: string;
         };
         RestockInput: {
             expectedVersion: components["schemas"]["Version"];
@@ -1678,7 +1807,7 @@ export interface components {
         };
         PrintColumn: {
             /** @enum {string} */
-            field: "productName" | "specification" | "unitName" | "quantity" | "unitPrice" | "netAmount" | "warehouseName" | "remark";
+            field: "productName" | "specification" | "unitName" | "quantity" | "unitPrice" | "netAmount" | "warehouseName" | "remark" | "lineNo" | "productCode";
             label: string;
             widthMm: number;
             /** @enum {string} */
@@ -1692,13 +1821,27 @@ export interface components {
             widthMm?: number;
             heightMm?: number;
             marginMm: number;
+            /** @description 完整设置时覆盖统一 marginMm。 */
+            marginsMm?: {
+                top: number;
+                right: number;
+                bottom: number;
+                left: number;
+            };
         } & unknown;
         PrintConfig: {
             paper: components["schemas"]["PrintPaper"];
-            headerFields: ("companyName" | "companyPhone" | "companyAddress" | "orderNo" | "confirmedAt" | "customerName" | "contactName" | "phone" | "deliveryAddress")[];
+            headerFields: ("companyName" | "companyPhone" | "companyAddress" | "orderNo" | "confirmedAt" | "customerName" | "contactName" | "phone" | "deliveryAddress" | "customerPhone")[];
             columns: components["schemas"]["PrintColumn"][];
             minRowHeightMm: number;
             showRemark: boolean;
+            /**
+             * @description 省略时沿用旧版。dispatch 为出货单版式，纸张和列宽可调整。
+             * @enum {string}
+             */
+            layout?: "standard" | "dispatch";
+            fontSizePt?: number;
+            footerFields?: ("customerSignature" | "deliverySignature" | "issuerName" | "companyPhone")[];
         };
         TemplateCreate: {
             name: string;
@@ -1729,6 +1872,10 @@ export interface components {
             templateVersionId: components["schemas"]["Id"];
             /** @enum {string} */
             clientPlatform: "desktop_web" | "mobile_web";
+            /** @description 已提示并确认重打。首次打印兼容省略。 */
+            reprintConfirmed?: boolean;
+            /** @description 预览时订单的 version，非所选历史版本的 revisionNo。旧客户端可省略。 */
+            expectedVersion?: components["schemas"]["Version"];
         };
         PrintStatusInput: {
             /** @enum {string} */
@@ -1745,6 +1892,8 @@ export interface components {
             operatorId: components["schemas"]["Id"];
             requestedAt: components["schemas"]["Instant"];
             note: string;
+            batchId?: components["schemas"]["Id"];
+            batchPosition?: number;
         };
         OrderLinePublic: {
             id: components["schemas"]["Id"];
@@ -1767,6 +1916,7 @@ export interface components {
             netAmount: components["schemas"]["Money"];
             returnedQuantityBase: components["schemas"]["Quantity"];
             remark: string;
+            productCode?: string | null;
         };
         OrderLineAdmin: {
             id: components["schemas"]["Id"];
@@ -1792,6 +1942,9 @@ export interface components {
             costAmount: components["schemas"]["Money"];
             grossProfit: components["schemas"]["SignedMoney"];
             allocations: components["schemas"]["AllocationRead"][];
+            returnableQuantityBase?: components["schemas"]["Quantity"];
+            returnedNetAmount?: components["schemas"]["Money"];
+            productCode?: string | null;
         };
         OrderPublic: {
             id: components["schemas"]["Id"];
@@ -1819,6 +1972,9 @@ export interface components {
             createdAt: components["schemas"]["Instant"];
             updatedAt: components["schemas"]["Instant"];
             isCurrentRevision: boolean;
+            customerPhone?: string | null;
+            issuerName?: string | null;
+            printSummary?: components["schemas"]["PrintSummary"];
         };
         OrderAdmin: {
             id: components["schemas"]["Id"];
@@ -1849,6 +2005,9 @@ export interface components {
             grossProfit: components["schemas"]["SignedMoney"];
             accountChanges: components["schemas"]["AccountChange"][];
             isCurrentRevision: boolean;
+            customerPhone?: string | null;
+            issuerName?: string | null;
+            printSummary?: components["schemas"]["PrintSummary"];
         };
         OrderRead: components["schemas"]["OrderAdmin"] | components["schemas"]["OrderPublic"];
         OrderQuoteInput: components["schemas"]["OrderDraftInput"] | {
@@ -1922,6 +2081,16 @@ export interface components {
             /** @enum {string} */
             currentRevisionPrintStatus: "not_requested" | "requested" | "user_confirmed" | "client_error";
             updatedAt: components["schemas"]["Instant"];
+            businessAt?: components["schemas"]["Instant"];
+            /** @enum {string} */
+            dateSource?: "created" | "confirmed";
+            printSummary?: components["schemas"]["PrintSummary"];
+            warehouses?: {
+                id: components["schemas"]["Id"];
+                name: string;
+            }[];
+            remark?: string;
+            returnAmount?: components["schemas"]["Money"];
         };
         OrderSummaryAdmin: {
             id: components["schemas"]["Id"];
@@ -1942,6 +2111,17 @@ export interface components {
             updatedAt: components["schemas"]["Instant"];
             costAmount: components["schemas"]["Money"];
             grossProfit: components["schemas"]["SignedMoney"];
+            businessAt?: components["schemas"]["Instant"];
+            /** @enum {string} */
+            dateSource?: "created" | "confirmed";
+            printSummary?: components["schemas"]["PrintSummary"];
+            warehouses?: {
+                id: components["schemas"]["Id"];
+                name: string;
+            }[];
+            remark?: string;
+            returnAmount?: components["schemas"]["Money"];
+            settlement?: components["schemas"]["OrderSettlementSummary"] | null;
         };
         OrderSummary: components["schemas"]["OrderSummaryPublic"] | components["schemas"]["OrderSummaryAdmin"];
         OrderRevisionSummary: {
@@ -2273,6 +2453,10 @@ export interface components {
             items: components["schemas"]["OrderSummary"][];
             nextCursor: string | null;
             asOf: components["schemas"]["Instant"];
+            page?: components["schemas"]["PositiveQuantity"];
+            limit?: number;
+            total?: components["schemas"]["Quantity"];
+            totals?: components["schemas"]["OrderTotalsAdmin"] | components["schemas"]["OrderTotalsPublic"];
         };
         OrderRevisionPage: {
             items: components["schemas"]["OrderRevisionSummary"][];
@@ -2335,11 +2519,19 @@ export interface components {
             items: components["schemas"]["OrderSummaryAdmin"][];
             nextCursor: string | null;
             asOf: components["schemas"]["Instant"];
+            page?: components["schemas"]["PositiveQuantity"];
+            limit?: number;
+            total?: components["schemas"]["Quantity"];
+            totals?: components["schemas"]["OrderTotalsAdmin"];
         };
         OrderPagePublic: {
             items: components["schemas"]["OrderSummaryPublic"][];
             nextCursor: string | null;
             asOf: components["schemas"]["Instant"];
+            page?: components["schemas"]["PositiveQuantity"];
+            limit?: number;
+            total?: components["schemas"]["Quantity"];
+            totals?: components["schemas"]["OrderTotalsPublic"];
         };
         CustomerBalanceRow: {
             customerId: components["schemas"]["Id"];
@@ -2361,6 +2553,172 @@ export interface components {
         OrderConfirmInput: {
             expectedVersion: components["schemas"]["Version"];
             settlement?: components["schemas"]["OrderSettlement"];
+        };
+        /** @description 按订单跨版本汇总最终为人工确认的任务。已打印取当前版有确认，仅旧版确认归待重打，未打印筛选包含待重打。最近尝试单独展示。 */
+        PrintSummary: {
+            /** @enum {string} */
+            status: "printed" | "unprinted" | "reprint_required";
+            confirmedCount: components["schemas"]["Quantity"];
+            lastConfirmedAt: components["schemas"]["Instant"] | null;
+            lastAttemptStatus: ("requested" | "user_confirmed" | "user_cancelled" | "client_error") | null;
+        };
+        OrderOperation: {
+            id: components["schemas"]["Id"];
+            action: string;
+            actorId: components["schemas"]["Id"];
+            actorName: string | null;
+            recordedAt: components["schemas"]["Instant"];
+        };
+        OrderOperationPage: {
+            items: components["schemas"]["OrderOperation"][];
+            nextCursor: string | null;
+            asOf: components["schemas"]["Instant"];
+        };
+        OrderSettlementSummary: {
+            totalAmount: components["schemas"]["Money"];
+            returnAmount: components["schemas"]["Money"];
+            receivableAmount: components["schemas"]["Money"];
+            receiptAmount: components["schemas"]["Money"];
+            balanceAmount: components["schemas"]["Money"];
+            outstandingAmount: components["schemas"]["Money"];
+            /** @enum {string} */
+            paymentStatus: "unpaid" | "partial" | "settled";
+        };
+        OrderSettlementRecord: {
+            id: components["schemas"]["Id"];
+            customerId: components["schemas"]["Id"];
+            sourceEntryId: components["schemas"]["Id"];
+            receiptId: components["schemas"]["Id"] | null;
+            receiptAmount: components["schemas"]["Money"] | null;
+            /** @enum {string} */
+            kind: "allocate" | "release";
+            /** @enum {string} */
+            fundType: "receipt" | "balance";
+            amount: components["schemas"]["PositiveMoney"];
+            atConfirmation: boolean;
+            recordedAt: components["schemas"]["Instant"];
+            occurredAt: components["schemas"]["Instant"] | null;
+            reversesAllocationId: components["schemas"]["Id"] | null;
+            reversed: boolean;
+            note: string;
+        };
+        OrderSettlementDetail: {
+            orderId: components["schemas"]["Id"];
+            customerId: components["schemas"]["Id"];
+            orderVersion: components["schemas"]["Version"];
+            accountVersion: components["schemas"]["Version"];
+            availableBalance: components["schemas"]["Money"];
+            summary: components["schemas"]["OrderSettlementSummary"];
+            records: components["schemas"]["OrderSettlementRecord"][];
+        };
+        OrderSettlementInput: {
+            expectedVersion: components["schemas"]["Version"];
+            customerId: components["schemas"]["Id"];
+            receiptAmount: components["schemas"]["Money"];
+            balanceAmount: components["schemas"]["Money"];
+            /** @enum {string} */
+            method: "cash" | "bank_transfer" | "wechat" | "alipay" | "other";
+            expectedAccountVersion: components["schemas"]["Version"];
+            note?: string;
+        };
+        OrderTotalsPublic: {
+            totalAmount: components["schemas"]["Money"];
+            returnAmount: components["schemas"]["Money"];
+        };
+        OrderTotalsAdmin: {
+            totalAmount: components["schemas"]["Money"];
+            returnAmount: components["schemas"]["Money"];
+            receivableAmount: components["schemas"]["Money"];
+            receiptAmount: components["schemas"]["Money"];
+            balanceAmount: components["schemas"]["Money"];
+            outstandingAmount: components["schemas"]["Money"];
+        };
+        OrderLineRowPublic: {
+            orderId: components["schemas"]["Id"];
+            orderNo: string;
+            /** @enum {string} */
+            status: "draft" | "confirmed" | "voided";
+            customerId: components["schemas"]["Id"];
+            customerName: string;
+            version: components["schemas"]["Version"];
+            revisionId: components["schemas"]["Id"];
+            revisionNo: components["schemas"]["Version"];
+            businessAt: components["schemas"]["Instant"];
+            /** @enum {string} */
+            dateSource: "created" | "confirmed";
+            printSummary: components["schemas"]["PrintSummary"];
+            /** @enum {string} */
+            deliveryStatus: "not_delivered" | "delivered";
+            position: components["schemas"]["Quantity"];
+            line: components["schemas"]["OrderLinePublic"];
+            returnAmount: components["schemas"]["Money"];
+        };
+        OrderLineRowAdmin: {
+            orderId: components["schemas"]["Id"];
+            orderNo: string;
+            /** @enum {string} */
+            status: "draft" | "confirmed" | "voided";
+            customerId: components["schemas"]["Id"];
+            customerName: string;
+            version: components["schemas"]["Version"];
+            revisionId: components["schemas"]["Id"];
+            revisionNo: components["schemas"]["Version"];
+            businessAt: components["schemas"]["Instant"];
+            /** @enum {string} */
+            dateSource: "created" | "confirmed";
+            printSummary: components["schemas"]["PrintSummary"];
+            /** @enum {string} */
+            deliveryStatus: "not_delivered" | "delivered";
+            position: components["schemas"]["Quantity"];
+            line: components["schemas"]["OrderLinePublic"];
+            returnAmount: components["schemas"]["Money"];
+            settlement: components["schemas"]["OrderSettlementSummary"] | null;
+        };
+        OrderLinePagePublic: {
+            items: components["schemas"]["OrderLineRowPublic"][];
+            page: components["schemas"]["PositiveQuantity"];
+            limit: number;
+            total: components["schemas"]["Quantity"];
+            asOf: components["schemas"]["Instant"];
+            totals: components["schemas"]["OrderTotalsPublic"];
+        };
+        OrderLinePageAdmin: {
+            items: components["schemas"]["OrderLineRowAdmin"][];
+            page: components["schemas"]["PositiveQuantity"];
+            limit: number;
+            total: components["schemas"]["Quantity"];
+            asOf: components["schemas"]["Instant"];
+            totals: components["schemas"]["OrderTotalsPublic"];
+        };
+        OrderLinePage: components["schemas"]["OrderLinePagePublic"] | components["schemas"]["OrderLinePageAdmin"];
+        PrintBatchPreviewInput: {
+            templateVersionId: components["schemas"]["Id"];
+            orderIds: components["schemas"]["Id"][];
+        };
+        /** @description 按请求顺序返回当前已确认订单的公开资料，含 order.printSummary。相同模板及公司资料，预览不登记请求。 */
+        PrintBatchPreview: {
+            items: components["schemas"]["PrintData"][];
+        };
+        PrintBatchItemInput: {
+            orderId: components["schemas"]["Id"];
+            orderRevisionId: components["schemas"]["Id"];
+            /** @description 用户已确认重打该单。 */
+            reprintConfirmed: boolean;
+        };
+        PrintBatchInput: {
+            templateVersionId: components["schemas"]["Id"];
+            /** @enum {string} */
+            clientPlatform: "desktop_web" | "mobile_web";
+            /** @description 按预览顺序。服务端另按订单 ID 去重检查，不允许同单不同版本。 */
+            items: components["schemas"]["PrintBatchItemInput"][];
+        };
+        /** @description 按批内序号从 1 开始返回任务。创建重放为原结果，恢复通过 GET 查询最新逐单状态，不触发打印。 */
+        PrintBatch: {
+            id: components["schemas"]["Id"];
+            operatorId: components["schemas"]["Id"];
+            templateVersionId: components["schemas"]["Id"];
+            requestedAt: components["schemas"]["Instant"];
+            jobs: components["schemas"]["PrintJob"][];
         };
     };
     responses: {
@@ -3783,6 +4141,20 @@ export interface operations {
                 customerId?: components["schemas"]["Id"];
                 from?: components["schemas"]["Instant"];
                 to?: components["schemas"]["Instant"];
+                /** @description 从 1 开始，与 cursor 互斥。每页数量沿用 limit。 */
+                page?: components["schemas"]["PositiveQuantity"];
+                /** @description 订单匹配任意行，商品明细只返回所选仓库。 */
+                warehouseId?: components["schemas"]["Id"];
+                /** @description 模糊匹配订单客户名称快照。 */
+                customerName?: string;
+                /** @description 模糊匹配商品行仓库名称快照。订单匹配任意行，明细只返回命中行。 */
+                warehouseName?: string;
+                /** @description 按单号查找。 */
+                orderNo?: string;
+                /** @description 未打印包含待重打。 */
+                printStatus?: "printed" | "unprinted" | "reprint_required";
+                /** @description 仅管理员可用，排除草稿和作废单。 */
+                paymentStatus?: "unpaid" | "partial" | "settled";
             };
             header?: never;
             path?: never;
@@ -5323,6 +5695,273 @@ export interface operations {
             401: components["responses"]["ApiError"];
             403: components["responses"]["ApiError"];
             404: components["responses"]["ApiError"];
+        };
+    };
+    listOrderOperations: {
+        parameters: {
+            query?: {
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                orderId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderOperationPage"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    getOrderSettlement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderSettlementDetail"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    settleOrder: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 由 GET /auth/session 获取，登录与后续写请求均验证。 */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description 每次业务意图使用新键，完全相同请求重试沿用原键；已失败后改变正文也必须新键。 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                orderId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrderSettlementInput"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            201: {
+                headers: {
+                    "X-Request-Id"?: string;
+                    /** @description true 表示已完成请求的原结果重放 */
+                    "Idempotency-Replayed"?: boolean;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderSettlementDetail"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    listOrderLines: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["Limit"];
+                q?: string;
+                status?: "draft" | "confirmed" | "voided";
+                customerId?: components["schemas"]["Id"];
+                from?: components["schemas"]["Instant"];
+                to?: components["schemas"]["Instant"];
+                /** @description 从 1 开始，默认 1。每页数量沿用 limit。 */
+                page?: components["schemas"]["PositiveQuantity"];
+                /** @description 订单匹配任意行，商品明细只返回所选仓库。 */
+                warehouseId?: components["schemas"]["Id"];
+                /** @description 模糊匹配订单客户名称快照。 */
+                customerName?: string;
+                /** @description 模糊匹配商品行仓库名称快照。订单匹配任意行，明细只返回命中行。 */
+                warehouseName?: string;
+                /** @description 按单号查找。 */
+                orderNo?: string;
+                /** @description 未打印包含待重打。 */
+                printStatus?: "printed" | "unprinted" | "reprint_required";
+                /** @description 仅管理员可用，排除草稿和作废单。 */
+                paymentStatus?: "unpaid" | "partial" | "settled";
+                productId?: components["schemas"]["Id"];
+                /** @description 查询快照商品名称或编码。 */
+                product?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderLinePage"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    previewPrintBatch: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 由 GET /auth/session 获取，登录与后续写请求均验证。 */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PrintBatchPreviewInput"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrintBatchPreview"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    createPrintBatch: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 由 GET /auth/session 获取，登录与后续写请求均验证。 */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description 每次业务意图使用新键，完全相同请求重试沿用原键；已失败后改变正文也必须新键。 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PrintBatchInput"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            201: {
+                headers: {
+                    "X-Request-Id"?: string;
+                    /** @description true 表示已完成请求的原结果重放 */
+                    "Idempotency-Replayed"?: boolean;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrintBatch"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    getPrintBatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batchId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrintBatch"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
         };
     };
 }

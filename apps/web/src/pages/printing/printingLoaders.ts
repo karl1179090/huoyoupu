@@ -53,3 +53,16 @@ export function listAllPrintTemplateVersions(templateId: string): Promise<PrintT
 export function listAllOrderRevisions(orderId: string): Promise<OrderRevisionSummary[]> {
   return collectAllPages(query => api.listOrderRevisions(orderId, query));
 }
+
+export async function loadPreview(orderIds: string[], revisionId?: string, templateVersionId?: string) {
+  const firstId = orderIds[0]!;
+  if (orderIds.length === 1) return [await api.getPrintData(firstId, {revisionId, templateVersionId})];
+  // 员工只从公共接口取得默认模板版本。整批订单快照均以同一次批量预览为准。
+  const version = templateVersionId ?? (await api.getPrintData(firstId)).templateVersionId;
+  const {items} = await api.previewPrintBatch({orderIds, templateVersionId: version});
+  if (items.length !== orderIds.length || items.some((item, i) =>
+    item.order.id !== orderIds[i] || item.templateVersionId !== version || !item.isCurrentOrderRevision)) {
+    throw new Error('批量预览与所选订单或模板不一致，请刷新预览');
+  }
+  return items;
+}

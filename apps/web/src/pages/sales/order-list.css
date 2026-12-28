@@ -1,0 +1,63 @@
+.order-center { min-width: 0; font-size: 14px; outline: none; }
+.order-center > header, .oc-actions, .oc-selection, .oc-card > div, .oc-totals, .oc-search.ant-form {
+  display: flex; align-items: center; gap: 8px;
+}
+.order-center > header { justify-content: space-between; margin-bottom: 14px; }
+.order-center h1 { font-size: 20px; font-weight: 650; }
+.order-center > p { color: var(--text-muted); margin-bottom: 10px; }
+.oc-panel {
+  background: white; border: 1px solid var(--border-default); border-radius: 8px; padding: 0 16px 14px;
+}
+.oc-filters.ant-form {
+  display: grid; grid-template-columns: minmax(300px,1.5fr) repeat(3, minmax(170px,1fr));
+  gap: 12px 18px; padding-bottom: 16px;
+}
+.oc-filters .ant-form-item { margin: 0; min-width: 0; }
+.oc-filters .ant-form-item-row { flex-wrap: nowrap; }
+.oc-filters .ant-form-item-control, .oc-filters .ant-form-item-control-input { min-width: 0; flex: 1; }
+.oc-filters .ant-picker, .oc-filters .ant-select { width: 100%; }
+.oc-filters .ant-form-item-label { min-width: 58px; }
+.oc-filters .oc-actions { justify-content: flex-end; grid-column-end: -1; }
+.order-center .ant-table-cell { font-size: 13px; overflow-wrap: anywhere; }
+.order-center .ant-tag { margin-inline-end: 0; }
+.oc-link { color: #1266d6; font-weight: 550; text-align: left; overflow-wrap: anywhere; }
+.oc-link:hover { text-decoration: underline; }
+.order-center small { display: block; font-size: 12px; color: var(--text-muted); }
+.oc-warn { color: #ba4b00; }
+.oc-totals {
+  flex-wrap: wrap; padding: 12px; background: #eff6ff; border-radius: 4px; font-size: 13px;
+  gap: 6px 20px; margin-top: 10px;
+}
+.oc-totals strong { color: #125dbe; }
+.order-center .ant-pagination { display: flex; justify-content: end; margin-top: 14px; }
+.oc-selection {
+  position: sticky; bottom: 0; z-index: 5; justify-content: flex-end; background: white;
+  border-top: 1px solid var(--border-default); padding: 10px 16px; box-shadow: 0 -3px 10px #1e36500a;
+}
+@media (max-width: 1199px) {
+  .oc-filters.ant-form { grid-template-columns: minmax(290px,1.5fr) repeat(2, minmax(165px,1fr)); }
+}
+@media (max-width: 979px) {
+  .oc-filters.ant-form { grid-template-columns: minmax(272px, 1fr) minmax(165px, 1fr); gap: 10px; }
+}
+@media (max-width: 767px) {
+  main:has(> .order-center:not([hidden])) { padding: 12px !important; }
+  .order-center h1 { font-size: 17px; }
+  .order-center > header { margin-bottom: 0; }
+  .oc-panel { border: 0; background: transparent; padding: 0; }
+  .oc-panel .ant-tabs-nav { margin-bottom: 10px; }
+  .oc-filters.ant-form { grid-template-columns: minmax(0, 1fr); }
+  .oc-filters .ant-form-item-label { min-width: 74px; text-align: left; padding: 0; flex: 0; }
+  .oc-filters .ant-form-item-control { flex: 1; }
+  .oc-search.ant-form { flex-wrap: nowrap; margin-bottom: 10px; }
+  .oc-search > .ant-input-affix-wrapper { flex: 1; min-width: 0; }
+  .oc-card { padding: 12px; margin-bottom: 10px; background: white; border-radius: 8px; border: 1px solid var(--border-default); overflow-wrap: anywhere; }
+  .oc-card > div { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px; }
+  .oc-card > div + div, .oc-card > small { margin-top: 5px; }
+  .oc-card time { color: var(--text-muted); font-size: 12px; margin-left: auto; }
+  .oc-card .oc-link { max-width: 60%; }
+  .oc-card .ant-tag { margin: 0; }
+  .oc-totals { gap: 5px 12px; }
+  .oc-selection { justify-content: space-between; bottom: var(--mobile-nav-height); padding: 10px 8px; }
+  .order-center .ant-pagination { justify-content: center; }
+}
