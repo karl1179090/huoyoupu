@@ -49,7 +49,7 @@ export function registerSales(app:FastifyInstance,dependencies:ApiDependencies,o
  write('createOrderDraft',201,(context,request)=>createDraft(context,request.body!));
  write('updateOrderDraft',200,(context,request)=>patchDraft(context,request.path!.orderId,request.body!));
  write('setDeliveryStatus',200,(context,request)=>updateDelivery(context,request.path!.orderId,request.body!));
- write('confirmOrder',200,(context,request)=>confirmOrder(context,request.path!.orderId,request.body!.expectedVersion,finance()));
+ write('confirmOrder',200,(context,request)=>confirmOrder(context,request.path!.orderId,request.body!.expectedVersion,finance(),request.body!.settlement));
  read('getReturn',request=>getReturn(dependencies.pool,request.path!.returnId));
  read('listOrderReturns',request=>listOrderReturns(dependencies.pool,request.path!.orderId,request.query));
  write('confirmReturn',201,(context,request)=>confirmReturn(context,request.path!.orderId,request.body!,finance()));

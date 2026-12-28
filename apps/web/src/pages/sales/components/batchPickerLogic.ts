@@ -4,6 +4,8 @@ export interface PickerLineItem {
   clientLineId: string;
   productId: string;
   productName: string;
+  stockQuantityBase?: number;
+  pricing?: boolean;
   specification?: string;
   warehouseId: string;
   unitId: string;

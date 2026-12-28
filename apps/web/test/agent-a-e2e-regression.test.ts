@@ -593,7 +593,7 @@ describe('Agent A Core Scope Headless E2E Regression Tests', () => {
 
   test('0. Headless browser and credentials setup', async () => {
     browser = await chromium.launch({ headless: true });
-    credentialsPath = '/tmp/huoyoupu-dev-mTw6IP/credentials.json';
+    credentialsPath = process.env.HYP_CREDENTIALS_FILE || '';
     assert.ok(fs.existsSync(credentialsPath), 'Credentials file must exist');
     credentials = JSON.parse(fs.readFileSync(credentialsPath, 'utf-8'));
   });
@@ -699,7 +699,7 @@ describe('Agent A Core Scope Headless E2E Regression Tests', () => {
       await firstOrderRow.click();
       await page.waitForSelector('text=返回列表');
 
-      const snapshotDir = path.resolve('docs/ui/build-web-inventory-v1/implementation');
+      const snapshotDir = path.resolve(process.env.HYP_UI_EVIDENCE || 'docs/ui/build-web-inventory-v1/implementation');
       fs.mkdirSync(snapshotDir, { recursive: true });
 
       // Click Revisions History tab
@@ -809,7 +809,7 @@ describe('Agent A Core Scope Headless E2E Regression Tests', () => {
   });
 
   test('4. Bottom confirmation actions layout & interaction verification across Desktop & Mobile viewports', async () => {
-    const snapshotDir = path.resolve('docs/ui/build-web-inventory-v1/implementation');
+    const snapshotDir = path.resolve(process.env.HYP_UI_EVIDENCE || 'docs/ui/build-web-inventory-v1/implementation');
     fs.mkdirSync(snapshotDir, { recursive: true });
 
     // Build isolated fixtures via dedicated Node API helper with strict response assertions
@@ -908,15 +908,15 @@ describe('Agent A Core Scope Headless E2E Regression Tests', () => {
     // Real OrderCreatePage lines card: title is "订单商品明细 (n 行)".
     await desktopPage.waitForSelector('text=订单商品明细 (8 行)');
     assert.ok(
-      (await desktopPage.locator('.hide-mobile').filter({ hasText: '商品名称 / 规格' }).count()) === 1,
+      (await desktopPage.locator('.entry-table thead').filter({ hasText: '商品名称 / 规格' }).count()) === 1,
       'Create page must render the real order lines table header'
     );
     // Eight real desktop line rows, one per configured line (2 lines for the 3 repeated products).
     await desktopPage.waitForFunction(() =>
-      document.querySelectorAll('div.hide-mobile[style*="grid-template-columns"]').length >= 9
+      document.querySelectorAll('.entry-table tr.ant-table-row').length === 8
     );
     const desktopLineRows = desktopPage
-      .locator('div.hide-mobile[style*="grid-template-columns"]')
+      .locator('.entry-table tr.ant-table-row')
       .filter({ hasText: 'E2E商品-' });
     assert.equal(await desktopLineRows.count(), 8, 'Create page must render exactly 8 fixture product rows');
     const firstProductRows = desktopLineRows.filter({ hasText: fixtureProducts[0]!.name });
@@ -950,22 +950,22 @@ describe('Agent A Core Scope Headless E2E Regression Tests', () => {
     // Scroll reachability check: scroll the REAL AppLayout scroll owner to its true end,
     // then verify the last field is reachable and not hidden behind the sticky bottom bar.
     const desktopOwner = await scrollOwnerToBottom(desktopPage);
-    const remarkField = desktopPage.locator('input[placeholder*="整单运输"]').first();
-    const remarkBox = await remarkField.boundingBox();
+    const paymentField = desktopPage.locator('.entry-money .ant-select').first();
+    const paymentBox = await paymentField.boundingBox();
     const barBox = await desktopPage.locator('.order-bottom-actions-bar').boundingBox();
     // Persist the real owner-end evidence BEFORE the strict geometry assertion.
     await desktopPage.screenshot({ path: path.join(snapshotDir, 'order-create-scroll-owner-end-desktop.png') });
-    console.log('[A4 desktop scroll owner]', JSON.stringify({ owner: desktopOwner, remark: remarkBox, bar: barBox }));
-    assert.ok(remarkBox && barBox, 'Remarks field and bottom actions bar bounding boxes must exist');
+    console.log('[A4 desktop scroll owner]', JSON.stringify({ owner: desktopOwner, payment: paymentBox, bar: barBox }));
+    assert.ok(paymentBox && barBox, 'Payments field and bottom actions bar bounding boxes must exist');
     assert.ok(
-      remarkBox.y + remarkBox.height <= barBox.y,
-      `Remarks field must not be obscured by sticky bottom bar (owner=${JSON.stringify(desktopOwner)} remark=${JSON.stringify(remarkBox)} bar=${JSON.stringify(barBox)})`
+      paymentBox.y + paymentBox.height <= barBox.y,
+      `Payments field must not be obscured by sticky bottom bar (owner=${JSON.stringify(desktopOwner)} payment=${JSON.stringify(paymentBox)} bar=${JSON.stringify(barBox)})`
     );
-    // The remarks field must also sit inside the visible viewport of the scroll owner.
+    // The payments field must also sit inside the visible viewport of the scroll owner.
     const viewportHeight = desktopPage.viewportSize()!.height;
     assert.ok(
-      remarkBox.y >= 0 && remarkBox.y + remarkBox.height <= viewportHeight,
-      `Remarks field must be inside the visible viewport (remark=${JSON.stringify(remarkBox)} viewportHeight=${viewportHeight})`
+      paymentBox.y >= 0 && paymentBox.y + paymentBox.height <= viewportHeight,
+      `Payments field must be inside the visible viewport (payment=${JSON.stringify(paymentBox)} viewportHeight=${viewportHeight})`
     );
 
     // Capture OrderCreatePage Desktop screenshot
@@ -1108,16 +1108,16 @@ describe('Agent A Core Scope Headless E2E Regression Tests', () => {
 
     // Scroll the REAL scroll owner to its true end and verify the last field is reachable
     const mobileOwner = await scrollOwnerToBottom(mobile400Page);
-    // The remarks field must stay clear of the fixed mobile actions bar at the very end of the page.
-    const mobileRemark = mobile400Page.locator('input[placeholder*="整单运输"]').first();
-    const mobileRemarkBox = await mobileRemark.boundingBox();
+    // The payments field must stay clear of the fixed mobile actions bar at the very end of the page.
+    const mobilePayment = mobile400Page.locator('.entry-money .ant-select').first();
+    const mobilePaymentBox = await mobilePayment.boundingBox();
     const mobileBarAfterScroll = await mobile400Page.locator('.order-bottom-actions-bar').boundingBox();
-    assert.ok(mobileRemarkBox && mobileBarAfterScroll, 'Mobile remarks field and actions bar boxes must exist');
+    assert.ok(mobilePaymentBox && mobileBarAfterScroll, 'Mobile payments field and actions bar boxes must exist');
     await mobile400Page.screenshot({ path: path.join(snapshotDir, 'order-create-scroll-owner-end-mobile-400.png') });
-    console.log('[A4 mobile400 scroll owner]', JSON.stringify({ owner: mobileOwner, remark: mobileRemarkBox, bar: mobileBarAfterScroll }));
+    console.log('[A4 mobile400 scroll owner]', JSON.stringify({ owner: mobileOwner, payment: mobilePaymentBox, bar: mobileBarAfterScroll }));
     assert.ok(
-      mobileRemarkBox.y + mobileRemarkBox.height <= mobileBarAfterScroll.y,
-      `Mobile remarks field must not be obscured at scroll end (owner=${JSON.stringify(mobileOwner)} remark=${JSON.stringify(mobileRemarkBox)} bar=${JSON.stringify(mobileBarAfterScroll)})`
+      mobilePaymentBox.y >= 0 && mobilePaymentBox.y + mobilePaymentBox.height <= mobileBarAfterScroll.y,
+      `Mobile payments field must not be obscured at scroll end (owner=${JSON.stringify(mobileOwner)} payment=${JSON.stringify(mobilePaymentBox)} bar=${JSON.stringify(mobileBarAfterScroll)})`
     );
 
     // Capture Mobile 400px OrderCreate screenshot
@@ -1184,7 +1184,7 @@ describe('Agent A Core Scope Headless E2E Regression Tests', () => {
   });
 
   test('5. Stage A20: Order edit after sales return pre-split lines, price edit, and live quote subtotal verification', async () => {
-    const snapshotDir = path.resolve('docs/ui/build-web-inventory-v1/implementation');
+    const snapshotDir = path.resolve(process.env.HYP_UI_EVIDENCE || 'docs/ui/build-web-inventory-v1/implementation');
     fs.mkdirSync(snapshotDir, { recursive: true });
 
     const fixtures = await createTest4Fixtures(credentials.admin);

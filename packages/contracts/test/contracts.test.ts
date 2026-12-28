@@ -5,7 +5,7 @@ import { ContractValidationError, getSchemaValidator, openapiDocument, operation
 import { fixture, schemas, witness } from './fixtures.js';
 
 test('every baseline schema compiles, accepts a structural witness, and rejects undefined', () => {
-  assert.equal(schemaNames.length, 153);
+  assert.equal(schemaNames.length, 155);
   for (const name of schemaNames) {
     const validator = getSchemaValidator(name);
     assert.ok(validator(fixture(name)), `${name}: ${JSON.stringify(validator.errors)}`);

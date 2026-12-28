@@ -1,0 +1,78 @@
+.sales-entry {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: calc(100dvh - 40px);
+  font-variant-numeric: tabular-nums;
+}
+.sales-entry h1 { font-size: 22px; line-height: 1.35; }
+.sales-entry .ant-card, .entry-checkout { border: 1px solid var(--border-default); border-radius: 8px; }
+.sales-entry .ant-card-small > .ant-card-body { padding: 16px; }
+.entry-fields { display: grid; grid-template-columns: 1fr .85fr 1.55fr; gap: 12px 18px; }
+.entry-fields > div, .entry-quick, .entry-funds, .entry-option, .sales-entry .order-bottom-summary-text { display: flex; align-items: center; gap: 10px; }
+.entry-fields > div, .entry-money > div, .entry-fields .ant-space-compact { min-width: 0; }
+.entry-fields label { white-space: nowrap; color: var(--text-main); font-weight: 500; }
+.entry-fields .ant-select, .entry-money .ant-select, .entry-table .ant-select { width: 100%; min-width: 0; }
+.entry-fields .ant-space-compact .ant-select { flex: 1; }
+.entry-remark { grid-column: 1 / -1; }
+.entry-goods { flex: 1; }
+.entry-goods .ant-card-head { min-height: 54px; padding: 0 16px; }
+.sales-entry .entry-goods.ant-card > .ant-card-body { padding: 0; }
+.entry-table .ant-table-thead > tr > th { background: #f2f5f9; color: #445067; font-size: 13px; }
+.entry-table .ant-table-cell { overflow-wrap: anywhere; }
+.entry-table .ant-table-cell small { display: block; font-size: 11px; color: var(--text-muted); }
+.entry-table .tabular-nums { text-align: right; }
+.entry-table .ant-table-placeholder { display: none; }
+.entry-table .ant-table-cell .entry-error, .entry-error { color: var(--danger); }
+.entry-quick { padding: 12px 16px; scroll-margin-bottom: 120px; }
+.entry-quick > .ant-select { width: min(560px, 80%); }
+.entry-quick .ant-checkbox-wrapper { white-space: nowrap; }
+.entry-option { justify-content: space-between; }
+.entry-option span:first-child { overflow: hidden; text-overflow: ellipsis; }
+.entry-option span:last-child { color: #53647a; white-space: nowrap; font-size: 12px; }
+.entry-checkout { background: white; padding: 14px 16px; }
+.entry-funds { flex-wrap: wrap; color: #51627a; gap: 6px 18px; font-size: 13px; margin-bottom: 10px; }
+.entry-funds span:nth-child(3) { margin-left: auto; }
+.entry-money { display: grid; grid-template-columns: 1fr 1fr 1.5fr 1.7fr 1fr; gap: 14px; font-size: 13px; }
+.entry-money label, .entry-money > div > div:first-child { display: block; margin-bottom: 5px; }
+.entry-checkout small { display: block; margin-top: 8px; color: #805111; }
+.sales-entry .order-bottom-actions-bar { margin-top: 0; padding-block: 14px; }
+.sales-entry .order-bottom-summary-text { flex-wrap: wrap; gap: 4px 20px; }
+.sales-entry .order-bottom-summary-text strong { color: #146ae6; font-size: 20px; }
+.sales-entry .order-bottom-actions-bar .ant-alert { margin-bottom: 8px; }
+@media (max-width: 1199px) {
+  .entry-fields { grid-template-columns: 1fr 1fr; }
+  .entry-fields > div:nth-child(3) { grid-column: 1 / -1; }
+  .entry-money { gap: 10px; grid-template-columns: 1fr 1fr 1.6fr 1.8fr 1fr; }
+}
+@media (max-width: 960px) {
+  .entry-money { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 768px) {
+  .sales-entry { min-height: 0; padding-bottom: 138px; gap: 10px; }
+  .sales-entry h1 { font-size: 18px; }
+  .sales-entry .ant-card-small > .ant-card-body, .entry-checkout, .entry-quick { padding: 10px; }
+  .entry-fields { grid-template-columns: minmax(0, 1fr); gap: 9px; }
+  .entry-fields label { width: 56px; flex-shrink: 0; }
+  .entry-fields > div { gap: 6px; }
+  .entry-fields .ant-space-compact { flex: 1; }
+  .entry-goods .ant-card-head { padding: 0 10px; }
+  .entry-goods .ant-card-head-title { font-size: 13px; }
+  .entry-goods .ant-card-extra button { padding-inline: 7px; font-size: 13px; }
+  .entry-quick { gap: 6px; }
+  .entry-quick > .ant-select { min-width: 0; flex: 1; }
+  .entry-funds span:nth-child(3) { margin-left: 0; }
+  .entry-money > div:nth-child(n+3) { grid-column: 1/-1; }
+  .sales-entry .order-bottom-actions-bar { padding: 8px 12px; }
+  .sales-entry .order-bottom-actions-inner { justify-content: flex-end; }
+  .sales-entry .order-bottom-summary-text { width: 100%; justify-content: space-between; gap: 2px; }
+  .sales-entry .order-bottom-summary-text strong { font-size: 15px; }
+}
+.entry-fields > div > .ant-select { flex: 1; }
+@media (max-width: 768px) {
+  main:has(.sales-entry) { padding: 12px !important; }
+  header:has(+ main .sales-entry), main:has(.sales-entry) + nav { flex-shrink: 0; }
+  .sales-entry .order-bottom-actions-bar { background: white; }
+  .sales-entry .entry-fields .ant-space-compact button { padding-inline: 8px; font-size: 12px; }
+  .sales-entry .entry-quick { scroll-margin-bottom: 185px; }
+}

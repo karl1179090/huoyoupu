@@ -251,3 +251,9 @@
 ## 实施与契约演进
 
 apply 阶段在 `packages/contracts` 建立共享运行时校验和类型，生成或校对 OpenAPI，并对本提案基线做语义差异检查。字段、权限、状态或业务口径有变化时同步更新 OpenSpec 和契约；前后端不得各自维护相冲突的计算规则。当前结构验证只证明文档格式及引用合法，不代表任何 HTTP 路由已经通过运行测试。
+
+## 销售开单快捷录入
+
+- `GET /customers` 支持 `activeOnly=true`。q 可匹配名称、编码、名称拼音首字母、联系人、电话及启用地址的联系人和电话。
+- `GET /products` 的 q 增加规格匹配。传 warehouseId 后每项含 stockQuantityBase（基础单位，未入库为零）。inStockOnly=true 必须指定仓库。historyCustomerId 限该客户当前有效成交，barcode 按字符串精确匹配，使用 barcodes 中对应 unitId。可组合筛选，变更条件须重置游标。
+- `POST /orders/{orderId}/confirm` 的 OrderConfirmInput 保留 expectedVersion，可选 settlement 含 receiptAmount、balanceAmount（两位非负金额）、method（沿用收款方式）、expectedAccountVersion（确认前 CustomerBalance.version）。无资金操作时省略 settlement。合计应大于零且不超过本单 totalAmount。余额上限取确认前 creditBalance 和 unallocatedAmount 较小值。先抵扣再按确认时间登记实际收款，均仅核销本单，同事务失败回滚。返回 OrderAdmin.accountChanges 的 afterNetBalance 包含本次收款。草稿与报价不接收 settlement。

@@ -39,6 +39,7 @@ import type {
   OrderDraftPatch,
   OrderReviseInput,
   VersionInput,
+  Schemas,
   ReasonInput,
   DeliveryInput,
   OrderRevisionPage,
@@ -281,7 +282,7 @@ export async function updateUser(id: string, body: UserPatch, idempotencyKey?: s
 // -------------------------------------------------------------
 // Catalog (Products, Customers, Warehouses)
 // -------------------------------------------------------------
-export async function listProducts(query?: { q?: string; includeInactive?: boolean; limit?: number; cursor?: string }): Promise<{ items: Product[]; nextCursor: string | null }> {
+export async function listProducts(query?: { warehouseId?: string; historyCustomerId?: string; inStockOnly?: boolean; barcode?: string; q?: string; includeInactive?: boolean; limit?: number; cursor?: string }): Promise<{ items: Product[]; nextCursor: string | null }> {
   return request('/products', { query });
 }
 
@@ -329,7 +330,7 @@ export async function replaceProductBarcodes(productId: string, body: BarcodeUpd
   });
 }
 
-export async function listCustomers(query?: { q?: string; includeInactive?: boolean; limit?: number; cursor?: string }): Promise<{ items: Customer[]; nextCursor: string | null }> {
+export async function listCustomers(query?: { activeOnly?: boolean; q?: string; includeInactive?: boolean; limit?: number; cursor?: string }): Promise<{ items: Customer[]; nextCursor: string | null }> {
   return request('/customers', { query });
 }
 
@@ -530,7 +531,7 @@ export async function updateOrderDraft(id: string, body: OrderDraftPatch, idempo
   });
 }
 
-export async function confirmOrder(id: string, body: VersionInput, idempotencyKey?: string): Promise<OrderAdmin> {
+export async function confirmOrder(id: string, body: Schemas['OrderConfirmInput'], idempotencyKey?: string): Promise<OrderAdmin> {
   return request(`/orders/${id}/confirm`, {
     method: 'POST',
     body,

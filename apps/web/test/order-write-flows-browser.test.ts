@@ -7,7 +7,7 @@ import { chromium, type Browser, type BrowserContext, type Page } from 'playwrig
 import { createComparisonReportFixture } from '../../api/test/support/comparison-report-fixture.js';
 
 const BASE_URL = process.env.HYP_BASE_URL || 'http://localhost:5173';
-const SCREENSHOT_DIR = path.resolve('docs/ui/build-web-inventory-v1/implementation');
+const SCREENSHOT_DIR = path.resolve(process.env.HYP_UI_EVIDENCE || 'docs/ui/build-web-inventory-v1/implementation');
 
 type Fixture = Awaited<ReturnType<typeof createComparisonReportFixture>>;
 
@@ -150,7 +150,7 @@ async function selectCustomer(page: Page, customerName: string, addressText?: st
 }
 
 function createLineRows(page: Page, productName: string) {
-  return page.locator('div.hide-mobile[style*="grid-template-columns"]').filter({ hasText: productName });
+  return page.locator('.entry-table tr.ant-table-row, div.hide-mobile[style*="grid-template-columns"]').filter({ hasText: productName });
 }
 
 async function fillLine(page: Page, productName: string, index: number, values: { quantity?: string; price?: string }): Promise<void> {
@@ -897,3 +897,94 @@ function unitPriceMicros(value: unknown): bigint {
 function compareUnitPrice(left: unknown, right: unknown): boolean {
   return unitPriceMicros(left) === unitPriceMicros(right);
 }
+
+test('连续开单：键盘选货、扫码、余额全抵和本单全收', async t => {
+  const fixture = await createComparisonReportFixture({ frontendOrigin: BASE_URL, timers: t.mock.timers });
+  t.after(() => fixture.close());
+  const api = createAdminApi(fixture);
+  await api.login(fixture.admin);
+  const customer = await api.post('/customers', { code: 'C001', name: '春和便利店' });
+  await api.post('/customers/' + customer.id + '/addresses', { contactName: '东街店', address: '东街18号', isDefault: true });
+  await api.post('/cash-events', { kind: 'receipt', amount: '5.00', method: 'cash', customerId: customer.id,
+    occurredAt: new Date().toISOString(), allocationMode: 'auto' });
+  const product = await api.post('/products', { code: 'SP001', name: '茉莉绿茶', specification: '500ml',
+    baseUnit: { name: '瓶', defaultSalePrice: '3' }, units: [{ name: '箱', multiplierBase: 12, defaultSalePrice: '36' }],
+    barcodes: [{ value: '00001234', unitName: '箱' }] });
+  const warehouse = await api.post('/warehouses', { code: '001', name: '主仓' });
+  await api.post('/receipts', { kind: 'opening', warehouseId: warehouse.id, receivedAt: new Date().toISOString(),
+    lines: [{ productId: product.id, unitId: product.baseUnitId, quantity: 100, unitCost: '2' }] });
+  const browser = await chromium.launch(getLaunchOptions());
+  t.after(() => browser.close());
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const recorder: Recorded[] = [];
+  await installProxy(context, fixture, recorder, () => 'pass');
+  const page = await context.newPage();
+  page.setDefaultTimeout(8000);
+  const screenshots = process.env.HYP_ENTRY_SCREENSHOTS;
+  async function capture(name: string) {
+    if (screenshots) await page.screenshot({ path: path.join(screenshots, name + '.png'), animations: 'disabled' });
+  }
+  try {
+    await loginAsAdmin(page, fixture.admin);
+    const search = page.locator('.entry-quick input[role=combobox]');
+    assert.ok(await search.isDisabled());
+    const customerSearch = page.locator('.entry-fields input[role=combobox]').first();
+    await customerSearch.fill('chbld');
+    await page.locator('.ant-select-item-option').filter({ hasText: customer.name }).first().waitFor();
+    await customerSearch.press('Enter');
+    await page.getByText('东街店 · 东街18号', { exact: true }).first().waitFor();
+    await search.fill('ml');
+    await page.locator('.entry-option').filter({ hasText: '茉莉绿茶' }).first().waitFor();
+    await search.press('ArrowDown');
+    await search.press('Enter');
+    await waitForCreateTotal(page, '3.00');
+    assert.equal(await search.inputValue(), '');
+    assert.ok(await search.evaluate(el => el === document.activeElement));
+    await page.getByText('扫码', { exact: true }).click();
+    await search.fill('00001234');
+    await search.press('Enter');
+    await waitForCreateTotal(page, '39.00');
+    // Deliver another six scans in succession. All eight rows must remain independent.
+    for (let i = 0; i < 6; i++) {
+      await search.fill('00001234');
+      await search.press('Enter');
+    }
+    await waitForCreateTotal(page, '255.00');
+    assert.equal(await createLineRows(page, product.name).count(), 8);
+    const box = await search.boundingBox();
+    const bottom = await page.locator('.order-bottom-actions-bar').boundingBox();
+    assert.ok(box && bottom && box.y > 0 && box.y + box.height <= bottom.y);
+    for (let i = 0; i < 6; i++) await page.getByTitle('删除该行').last().click();
+    await waitForCreateTotal(page, '39.00');
+    await page.locator('main').evaluate(el => el.parentElement!.scrollTop = 0);
+    await page.getByRole('button', { name: /全\s*抵/ }).click();
+    await page.getByRole('button', { name: '设为全收' }).click();
+    assert.equal(await page.locator('input[aria-label="抵扣余额"]').inputValue(), '5.00');
+    assert.equal(await page.locator('input[aria-label="本次收款"]').inputValue(), '34.00');
+    await page.getByText('扫码', { exact: true }).click();
+    await search.fill('绿茶');
+    await page.locator('.entry-option').filter({ hasText: '茉莉绿茶' }).first().waitFor();
+    await capture('desktop-actual');
+    await search.press('Escape');
+    await search.fill('');
+    await search.blur();
+    await page.locator('.ant-select-dropdown:visible').first().waitFor({state:'hidden'});
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator('.sales-entry .hide-desktop').first().waitFor();
+    await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth);
+    await page.locator('main').evaluate(el => el.parentElement!.scrollTop = 0);
+    await capture('mobile-actual');
+    await page.locator('main').evaluate(el => el.parentElement!.scrollTop = el.parentElement!.scrollHeight);
+    await capture('mobile-payment');
+    await page.getByRole('button', { name: '确认销售订单' }).click();
+    const confirmed = await waitForConfirmedDetail(page, recorder, '快捷开单');
+    assert.equal(confirmed.entry.body.settlement.receiptAmount, '34.00');
+    assert.equal(confirmed.entry.response.accountChanges[0].afterNetBalance, '0.00');
+    assert.equal(confirmed.entry.response.lines[1].quantityBase, 12);
+  } catch (error) {
+    await capture('failure');
+
+    console.error((await page.locator('main').innerText()).slice(-650));
+    throw error;
+  }
+});

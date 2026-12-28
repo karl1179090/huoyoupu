@@ -18,8 +18,9 @@ for (const [path, pathItem] of Object.entries(openapiDocument.paths)) {
 function input<O extends OperationId>(route: Route, request: FastifyRequest): OperationRequest<O> {
   const query = { ...(request.query as Record<string, unknown> ?? {}) };
   for (const key of ['limit', 'expectedVersion']) if (typeof query[key] === 'string' && /^(0|[1-9][0-9]*)$/.test(query[key])) query[key] = Number(query[key]);
-  if (query.includeInactive === 'true') query.includeInactive = true;
-  else if (query.includeInactive === 'false') query.includeInactive = false;
+  for (const key of ['includeInactive','inStockOnly','activeOnly']) {
+    if (query[key] === 'true' || query[key] === 'false') query[key] = query[key] === 'true';
+  }
   const headers: Record<string, unknown> = {};
   for (const parameter of route.parameters ?? []) {
     const definition = '$ref' in parameter ? (openapiDocument.components.parameters as Record<string, { name: string; in: string }>)[parameter.$ref.split('/').at(-1)!]! : parameter;

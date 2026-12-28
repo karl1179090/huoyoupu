@@ -22,6 +22,7 @@ interface OrderLineEditorProps {
   warehouses: Warehouse[];
   calculatedLine?: CalculatedLine;
   readOnly?: boolean;
+  detailsOnly?: boolean;
   onChange: (updated: PickerLineItem) => void;
   onRemove: () => void;
   onDuplicate: () => void;
@@ -33,6 +34,7 @@ export function OrderLineEditor({
   warehouses,
   calculatedLine,
   readOnly = false,
+  detailsOnly = false,
   onChange,
   onRemove,
   onDuplicate,
@@ -67,10 +69,11 @@ export function OrderLineEditor({
     }
   };
 
+  React.useEffect(() => {
+    if ((detailsOnly || expanded) && line.allocationMode === 'manual') void loadBatches();
+  }, [detailsOnly, expanded, line.allocationMode, line.warehouseId]);
+
   const toggleExpand = () => {
-    if (!expanded && line.allocationMode === 'manual') {
-      void loadBatches();
-    }
     setExpanded(!expanded);
   };
 
@@ -94,6 +97,7 @@ export function OrderLineEditor({
         overflow: 'hidden',
       }}
     >
+      {!detailsOnly && <>
       {/* Desktop Table Row */}
       <div
         className="hide-mobile"
@@ -300,6 +304,7 @@ export function OrderLineEditor({
               {expanded ? <ChevronDownIcon size={16} /> : <ChevronRightIcon size={16} />}
             </button>
             <span className="badge badge-default font-mono">#{index + 1}</span>
+            {line.stockQuantityBase != null && <span>库存 {line.stockQuantityBase}{line.units.find(u => u.id === line.baseUnitId)?.name}</span>}
             <span style={{ fontWeight: 600, fontSize: '13px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {line.productName}
             </span>
@@ -425,6 +430,7 @@ export function OrderLineEditor({
                   className="input tabular-nums"
                   style={{ height: '30px', fontSize: '12px', width: '100%' }}
                   value={line.unitPrice}
+                  disabled={line.pricing}
                   placeholder={line.priceNote ? '沿用原价' : '0.00'}
                   onChange={e => onChange({
                     ...line,
@@ -456,8 +462,9 @@ export function OrderLineEditor({
         </div>
       </div>
 
+      </>}
       {/* Expandable Configuration Drawer (Allocation & Remark) */}
-      {expanded && (
+      {(detailsOnly || expanded) && (
         <div style={{ padding: '12px 16px', background: 'var(--bg-surface-subtle)', borderTop: '1px solid var(--border-default)', fontSize: '12px' }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
@@ -480,10 +487,7 @@ export function OrderLineEditor({
                       type="radio"
                       name={`alloc-${line.clientLineId}`}
                       checked={line.allocationMode === 'manual'}
-                      onChange={() => {
-                        onChange(switchAllocationMode(line, 'manual'));
-                        void loadBatches();
-                      }}
+                      onChange={() => onChange(switchAllocationMode(line, 'manual'))}
                     />
                     <span>手动指定批次</span>
                   </label>

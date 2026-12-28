@@ -1,612 +1,286 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
-import type { Customer, Address, AddressSnapshot, Warehouse, OrderQuote } from '../../api/types.js';
-import {
-  type PickerLineItem,
-  type QuoteState,
-  getAddressPayload,
-  hasLineErrors,
-  createInitialQuoteState,
-  invalidateQuoteOnConfigChange,
-  applyQuoteResponse,
-  applyQuoteError,
-  resetQuoteState,
-  addLineToSession,
-  addLinesToOrder,
-} from './components/batchPickerLogic.js';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, Button, Card, ConfigProvider, Input, Select, Space } from 'antd';
+import { PlusOutlined, ReloadOutlined } from '@ant-design/icons';
+import zhCN from 'antd/locale/zh_CN';
+import type { Address, AddressSnapshot, Customer, CustomerBalance, OrderDraftInput, OrderQuote, Warehouse } from '../../api/types.js';
 import * as api from '../../api/client.js';
 import { CustomerPickerModal } from './components/CustomerPickerModal.js';
 import { BatchProductPicker } from './components/BatchProductPicker.js';
-import { OrderLineEditor } from './components/OrderLineEditor.js';
-import { OrderQuoteSummary } from './components/OrderQuoteSummary.js';
+import { EntryLines } from './components/EntryLines.js';
+import { QuickProduct } from './components/QuickProduct.js';
+import { getAddressPayload, hasLineErrors, switchAllocationMode, type PickerLineItem as Line } from './components/batchPickerLogic.js';
+import { calculatePayment, emptyPayment, priceFor, type Settlement } from './components/entryLogic.js';
 import { normalizeMoneyInput } from './components/moneyInput.js';
-import {
-  UsersIcon,
-  PlusIcon,
-  CheckIcon,
-  AlertCircleIcon,
-  BoxIcon,
-  CartIcon,
-} from '../../components/icons/index.js';
+import './entry.css';
 
-interface OrderCreatePageProps {
-  onOrderCreated: (orderId: string) => void;
+type Selection = { customer: Customer; address?: Address; deliverySnapshot?: AddressSnapshot };
+const message = (error: unknown) => error instanceof Error ? error.message : '请求失败，请重试';
+
+function useQuote(payload?: OrderDraftInput) {
+  const [result, setResult] = useState<{ input: OrderDraftInput; quote?: OrderQuote; error?: string }>();
+  useEffect(() => {
+    if (!payload) { setResult(undefined); return; }
+    let stale = false;
+    const timer = setTimeout(() => {
+      api.quoteOrder(payload).then(quote => {
+        if (!stale) setResult({ input: payload, quote });
+      }).catch(error => { if (!stale) setResult({ input: payload, error: message(error) }); });
+    }, 300);
+    return () => { stale = true; clearTimeout(timer); };
+  }, [payload]);
+  // Never render a previous total, even during the debounce window.
+  return result && result.input === payload ? result : undefined;
 }
 
-export function OrderCreatePage({ onOrderCreated }: OrderCreatePageProps) {
-  // Customer & Address
-  const [customerModalOpen, setCustomerModalOpen] = useState(false);
-  const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
-  const [selectedAddress, setSelectedAddress] = useState<Address | undefined>(undefined);
-  const [deliverySnapshot, setDeliverySnapshot] = useState<AddressSnapshot | undefined>(undefined);
+function useIntent() {
+  const last = useRef<{ body: string; key: string } | null>(null);
+  return (payload: object) => {
+    const body = JSON.stringify(payload);
+    if (last.current?.body !== body) last.current = { body, key: api.generateIdempotencyKey() };
+    return last.current.key;
+  };
+}
 
-  // Warehouses
+export function OrderCreatePage({ onOrderCreated }: { onOrderCreated: (orderId: string) => void }) {
+  const [selection, setSelection] = useState<Selection>();
+  const { customer, address, deliverySnapshot } = selection ?? {};
+  const [customerOpen, setCustomerOpen] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [customers, setCustomers] = useState<Customer[]>([]);
+  const [search, setSearch] = useState('');
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
-
-  // Product Selection
-  const [pickerModalOpen, setPickerModalOpen] = useState(false);
-  const [orderLines, setOrderLines] = useState<PickerLineItem[]>([]);
-
-  // Discount & Round-off
-  const [discountAmount, setDiscountAmount] = useState('0.00');
-  const [roundOffAmount, setRoundOffAmount] = useState('0.00');
+  const [warehouseId, setWarehouseId] = useState('');
+  const [lines, setLines] = useState<Line[]>([]);
+  const [discount, setDiscount] = useState('');
+  const [roundOff, setRoundOff] = useState('');
   const [remark, setRemark] = useState('');
-
-  // Live Server Quote with state controller and race condition protection
-  const [quoteState, setQuoteState] = useState<QuoteState<OrderQuote>>(createInitialQuoteState);
-  const { quote, loading: quoteLoading, dirty: quoteDirty, error: quoteError } = quoteState;
-  const quoteSeqRef = useRef<number>(0);
-
-  // Strict Money normalisation for 整单优惠 / 减免抹零. The raw editor state stays exactly as
-  // typed (no per-keystroke rewrite), while quote/create payloads and confirm gating all read
-  // this one canonical value, so the quote can never validate a different amount than the write.
-  const discount = useMemo(() => normalizeMoneyInput(discountAmount), [discountAmount]);
-  const roundOff = useMemo(() => normalizeMoneyInput(roundOffAmount), [roundOffAmount]);
-  const moneyInputError = discount.error || roundOff.error;
-
-  // Submission
+  const [payment, setPayment] = useState(emptyPayment);
+  const [balance, setBalance] = useState<CustomerBalance>();
+  const [refresh, setRefresh] = useState(0);
+  const [balanceError, setBalanceError] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [submitError, setSubmitError] = useState<string | null>(null);
-  const [successMsg, setSuccessMsg] = useState<string | null>(null);
-
-  // Business Intent Idempotency Key: held stable across retries of the same content
-  const draftIntentKeyRef = useRef<string>(api.generateIdempotencyKey());
-  const confirmIntentKeyRef = useRef<string>(api.generateIdempotencyKey());
-
-  // Debounce quote
-  const quoteTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const draftKey = useIntent();
+  const confirmKey = useIntent();
 
   useEffect(() => {
-    // Load warehouses on mount
-    void api.listWarehouses().then(res => setWarehouses(res.items)).catch(() => {});
+    api.listAllWarehouses().then(all => {
+      const active = all.filter(w => w.active).sort((a,b) => a.code.localeCompare(b.code));
+      setWarehouses(active);
+      setWarehouseId(active[0]?.id ?? '');
+      if (!active.length) setError('暂无启用仓库，请先维护仓库资料');
+    }).catch(e => setError(message(e)));
   }, []);
-
-  // When order content changes, reset intent keys for new payload
-  const resetIntentKeys = () => {
-    draftIntentKeyRef.current = api.generateIdempotencyKey();
-    confirmIntentKeyRef.current = api.generateIdempotencyKey();
-  };
-
-  // Recalculate quote whenever lines, customer, or discounts change
   useEffect(() => {
-    if (!selectedCustomer || orderLines.length === 0) {
-      setQuoteState(prev => resetQuoteState(prev));
-      if (quoteTimerRef.current) clearTimeout(quoteTimerRef.current);
-      return;
-    }
+    let stale = false;
+    setCustomers([]);
+    const timer = setTimeout(() => {
+      api.listCustomers({ q: search.trim(), activeOnly: true }).then(res => {
+        if (!stale) setCustomers(res.items);
+      }).catch(e => { if (!stale) setError(message(e)); });
+    }, 180);
+    return () => { stale = true; clearTimeout(timer); };
+  }, [search]);
+  useEffect(() => {
+    setBalance(undefined);
+    setBalanceError('');
+    if (!customer) return;
+    let stale = false;
+    api.getCustomerBalance(customer.id).then(b => { if (!stale) setBalance(b); })
+      .catch(e => { if (!stale) setBalanceError(message(e)); });
+    return () => { stale = true; };
+  }, [customer?.id, refresh]);
 
-    // If any line has invalid quantity or batch allocation errors, don't request quote
-    if (hasLineErrors(orderLines)) {
-      setQuoteState(prev =>
-        resetQuoteState(prev, '存在数量不合法或批次分配有误的商品明细，请先修正正整数数量')
-      );
-      if (quoteTimerRef.current) clearTimeout(quoteTimerRef.current);
-      return;
-    }
-
-    // Invalid discount/round-off text must invalidate the previous valid quote and never be sent.
-    if (moneyInputError) {
-      setQuoteState(prev => resetQuoteState(prev, moneyInputError));
-      if (quoteTimerRef.current) clearTimeout(quoteTimerRef.current);
-      return;
-    }
-
-    // Instantly invalidate current quote pending debounced fetch using pure production controller:
-    let nextSeq = 0;
-    setQuoteState(prev => {
-      const next = invalidateQuoteOnConfigChange(prev);
-      nextSeq = next.seq;
-      quoteSeqRef.current = nextSeq;
-      return next;
-    });
-
-    if (quoteTimerRef.current) clearTimeout(quoteTimerRef.current);
-
-    quoteTimerRef.current = setTimeout(() => {
-      void fetchQuote(quoteSeqRef.current);
-    }, 300);
-
-    return () => {
-      if (quoteTimerRef.current) clearTimeout(quoteTimerRef.current);
-    };
-  }, [selectedCustomer, selectedAddress, deliverySnapshot, orderLines, discount, roundOff, moneyInputError]);
-
-  const fetchQuote = async (expectedSeq: number) => {
-    if (!selectedCustomer) return;
-    if (expectedSeq !== quoteSeqRef.current) return; // Superseded during 300ms debounce
-    if (!discount.valid || !roundOff.valid) return; // Never quote with non-Money input
-
-    const addressPayload = getAddressPayload(selectedAddress, deliverySnapshot);
-
-    const payload = {
-      customerId: selectedCustomer.id,
-      ...addressPayload,
-      lines: orderLines.map(l => ({
-        clientLineId: l.clientLineId,
-        productId: l.productId,
-        warehouseId: l.warehouseId,
-        unitId: l.unitId,
-        quantity: l.quantity,
-        unitPrice: l.unitPrice,
-        allocationMode: l.allocationMode,
-        batchSelections: l.allocationMode === 'manual' ? l.batchSelections : undefined,
-        remark: l.remark,
+  const pricing = lines.some(l => l.pricing);
+  const customerLocked = busy || pricing || submitting;
+  const validAddress = !!(address || deliverySnapshot);
+  const amounts = useMemo(() => ({
+    discount: normalizeMoneyInput(discount), roundOff: normalizeMoneyInput(roundOff),
+  }), [discount, roundOff]);
+  const invalid = amounts.discount.error || amounts.roundOff.error ||
+    (hasLineErrors(lines) ? '请检查数量与手动批次分配' : '') ||
+    (!pricing && lines.some(l => !/^(0|[1-9]\d{0,13})(\.\d{1,6})?$/.test(l.unitPrice)) ? '单价须为非负数，最多六位小数' : '');
+  const payload = useMemo<OrderDraftInput | undefined>(() => {
+    if (!customer || !validAddress || !lines.length || invalid || pricing) return;
+    return {
+      customerId: customer.id, ...getAddressPayload(address, deliverySnapshot),
+      discountAmount: amounts.discount.value, roundOffAmount: amounts.roundOff.value, remark: remark || undefined,
+      lines: lines.map(({ clientLineId, productId, warehouseId, unitId, quantity, unitPrice, allocationMode, batchSelections, remark }) => ({
+        clientLineId, productId, warehouseId, unitId, quantity, unitPrice, allocationMode,
+        batchSelections: allocationMode === 'manual' ? batchSelections : undefined, remark,
       })),
-      discountAmount: discount.value,
-      roundOffAmount: roundOff.value,
-      remark: remark || undefined,
     };
+  }, [selection, lines, amounts, remark, invalid, pricing]);
+  const result = useQuote(payload);
+  const calc = result?.quote?.calculation;
+  const profitRate = calc && Number(calc.totalAmount) > 0
+    ? (100 * Number(calc.grossProfit) / Number(calc.totalAmount)).toFixed(1) + '%' : '—';
+  const pay = calculatePayment(calc?.totalAmount, balance, payment);
+  const warehouseOptions = warehouses.map(w => ({ value: w.id, label: w.name }));
+  const pickerWarehouses = warehouses.slice().sort((a, b) => Number(b.id === warehouseId) - Number(a.id === warehouseId));
+  const enabled = !busy && !submitting && !!payload;
 
-    try {
-      const q = await api.quoteOrder(payload);
-      setQuoteState(prev => applyQuoteResponse(prev, expectedSeq, q));
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : '获取报价失败';
-      setQuoteState(prev => applyQuoteError(prev, expectedSeq, msg));
-    }
-  };
-
-  // Add new lines from BatchProductPicker
-  const handleAddLinesFromPicker = (newLines: PickerLineItem[]) => {
-    resetIntentKeys();
-    setOrderLines(prev => addLinesToOrder(prev, newLines));
-  };
-
-  const handleUpdateLine = (index: number, updated: PickerLineItem) => {
-    resetIntentKeys();
-    setOrderLines(prev => {
-      const copy = [...prev];
-      copy[index] = updated;
-      return copy;
+  const requests = useRef(new Map<string, number>());
+  function patch(id: string, data: Partial<Line>) {
+    setLines(prev => prev.map(line => line.clientLineId === id ? { ...line, ...data } : line));
+  }
+  function reprice(line: Line, customerId: string) {
+    const id = line.clientLineId;
+    const seq = (requests.current.get(id) ?? 0) + 1;
+    requests.current.set(id, seq);
+    patch(id, { pricing: true, unitPrice: '', priceSource: '询价中', priceEdited: false });
+    priceFor(customerId, line.productId, line.unitId).then(price => {
+      if (requests.current.get(id) === seq) patch(id, { ...price, pricing: false });
+    }).catch(e => {
+      if (requests.current.get(id) !== seq) return;
+      patch(id, { pricing: false, priceSource: '请手填单价' });
+      setError(message(e));
     });
-  };
-
-  const handleRemoveLine = (index: number) => {
-    resetIntentKeys();
-    setOrderLines(prev => prev.filter((_, i) => i !== index));
-  };
-
-  const handleDuplicateLine = (line: PickerLineItem) => {
-    resetIntentKeys();
-    const copy: PickerLineItem = {
-      ...line,
-      clientLineId: 'line-' + Math.random().toString(36).substring(2, 9),
-      batchSelections: [],
-      batchSelectionsRaw: {},
-      batchSelectionErrors: {},
-      priceEdited: false,
-    };
-    setOrderLines(prev => addLineToSession(prev, copy));
-  };
-
-  // Validation
-  const lineErrorsExist = hasLineErrors(orderLines);
-
-  // Submit Draft
-  const handleSaveDraft = async () => {
-    if (!selectedCustomer) {
-      setSubmitError('请先选择客户');
-      return;
+  }
+  function choose(next: Selection) {
+    if (customer?.id !== next.customer.id) {
+      setPayment(emptyPayment);
+      setBalance(undefined);
+      lines.forEach(line => reprice(line, next.customer.id));
     }
-    if (orderLines.length === 0) {
-      setSubmitError('请至少添加一行商品');
-      return;
+    setError('');
+    setSelection(next);
+    setSearch('');
+  }
+  function update(next: Line) {
+    const old = lines.find(l => l.clientLineId === next.clientLineId)!;
+    const id = next.clientLineId;
+    if (old.warehouseId !== next.warehouseId) {
+      next = { ...switchAllocationMode(next, 'auto'), stockQuantityBase: undefined };
+      const { productId, warehouseId } = next;
+      api.getStockBalances({ productId, warehouseId }).then(res => {
+        setLines(prev => prev.map(l => l.clientLineId === id && l.warehouseId === warehouseId
+          ? { ...l, stockQuantityBase: res.items[0]?.quantityBase ?? 0 } : l));
+      }).catch(e => setError(message(e)));
     }
-    if (lineErrorsExist) {
-      setSubmitError('存在数量不合法或批次分配有误的商品行，请修正');
-      return;
-    }
-    if (moneyInputError) {
-      setSubmitError(moneyInputError);
-      return;
-    }
-
+    patch(id, next);
+    if (old.unitId !== next.unitId && customer) reprice(next, customer.id);
+  }
+  async function submit(confirm: boolean) {
+    if (!enabled || !payload || (confirm && (!calc || pay.error))) return;
     setSubmitting(true);
-    setSubmitError(null);
+    setError('');
     try {
-      const addressPayload = getAddressPayload(selectedAddress, deliverySnapshot);
-      const draft = await api.createOrderDraft(
-        {
-          customerId: selectedCustomer.id,
-          ...addressPayload,
-          lines: orderLines.map(l => ({
-            clientLineId: l.clientLineId,
-            productId: l.productId,
-            warehouseId: l.warehouseId,
-            unitId: l.unitId,
-            quantity: l.quantity,
-            unitPrice: l.unitPrice,
-            allocationMode: l.allocationMode,
-            batchSelections: l.allocationMode === 'manual' ? l.batchSelections : undefined,
-            remark: l.remark,
-          })),
-          discountAmount: discount.value,
-          roundOffAmount: roundOff.value,
-          remark: remark || undefined,
-        },
-        draftIntentKeyRef.current
-      );
-      setSuccessMsg('草稿订单已成功保存！');
-      setTimeout(() => onOrderCreated(draft.id), 800);
-    } catch (err: unknown) {
-      setSubmitError(err instanceof Error ? err.message : '保存草稿失败');
-    } finally {
+      const draft = await api.createOrderDraft(payload, draftKey(payload));
+      if (confirm) {
+        const body = { expectedVersion: draft.version, settlement: pay.settlement };
+        await api.confirmOrder(draft.id, body, confirmKey({ id: draft.id, ...body }));
+      }
+      onOrderCreated(draft.id);
+    } catch (e) {
+      setError(message(e));
       setSubmitting(false);
     }
-  };
+  }
 
-  // Submit & Confirm Order
-  const handleConfirmOrder = async () => {
-    if (!selectedCustomer) {
-      setSubmitError('请先选择客户与配送地址');
-      return;
-    }
-    if (orderLines.length === 0) {
-      setSubmitError('请至少添加一行商品');
-      return;
-    }
-    if (lineErrorsExist) {
-      setSubmitError('存在数量不合法或批次分配有误的商品行，请修正');
-      return;
-    }
-    if (moneyInputError) {
-      setSubmitError(moneyInputError);
-      return;
-    }
-    if (!quote || quoteLoading || quoteDirty) {
-      setSubmitError('当前订单配置尚未生成最新有效报价，请等待报价计算完成');
-      return;
-    }
-
-    setSubmitting(true);
-    setSubmitError(null);
-    try {
-      const addressPayload = getAddressPayload(selectedAddress, deliverySnapshot);
-      // 1. Create draft with draft intent key
-      const draft = await api.createOrderDraft(
-        {
-          customerId: selectedCustomer.id,
-          ...addressPayload,
-          lines: orderLines.map(l => ({
-            clientLineId: l.clientLineId,
-            productId: l.productId,
-            warehouseId: l.warehouseId,
-            unitId: l.unitId,
-            quantity: l.quantity,
-            unitPrice: l.unitPrice,
-            allocationMode: l.allocationMode,
-            batchSelections: l.allocationMode === 'manual' ? l.batchSelections : undefined,
-            remark: l.remark,
-          })),
-          discountAmount: discount.value,
-          roundOffAmount: roundOff.value,
-          remark: remark || undefined,
-        },
-        draftIntentKeyRef.current
-      );
-
-      // 2. Confirm order atomically with confirm intent key and expectedVersion
-      const confirmed = await api.confirmOrder(
-        draft.id,
-        { expectedVersion: draft.version },
-        confirmIntentKeyRef.current
-      );
-      setSuccessMsg(`订单 ${confirmed.orderNo} 已成功确认！`);
-      setTimeout(() => onOrderCreated(confirmed.id), 800);
-    } catch (err: unknown) {
-      setSubmitError(err instanceof Error ? err.message : '确认订单失败');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', paddingBottom: '90px' }}>
-      {/* Top Banner & Header */}
-      <div className="page-header-responsive" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
-        <div>
-          <h1 style={{ fontSize: '20px', fontWeight: 700, color: 'var(--text-main)', letterSpacing: '-0.3px' }}>
-            销售开单工作台
-          </h1>
-          <p style={{ fontSize: '13px', color: 'var(--text-muted)' }}>
-            在同一会话中批量配置多商品，支持明细行内即时编辑与自动核算
-          </p>
-        </div>
-      </div>
-
-      {/* Alerts */}
-      {submitError && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 14px', background: 'var(--danger-bg)', border: '1px solid var(--danger-border)', borderRadius: 'var(--radius-sm)', color: 'var(--danger)', fontSize: '13px' }}>
-          <AlertCircleIcon size={16} />
-          <span>{submitError}</span>
-        </div>
-      )}
-
-      {quoteError && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 14px', background: 'var(--warning-bg)', border: '1px solid var(--warning-border)', borderRadius: 'var(--radius-sm)', color: 'var(--warning)', fontSize: '13px' }}>
-          <AlertCircleIcon size={16} />
-          <span>报价提示: {quoteError}</span>
-        </div>
-      )}
-
-      {successMsg && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 14px', background: 'var(--success-bg)', border: '1px solid var(--success-border)', borderRadius: 'var(--radius-sm)', color: 'var(--success)', fontSize: '13px' }}>
-          <CheckIcon size={16} />
-          <span>{successMsg}</span>
-        </div>
-      )}
-
-      {/* Customer & Address Section Card */}
-      <div className="card">
-        <div className="card-header" style={{ padding: '12px 18px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <UsersIcon size={18} style={{ color: 'var(--accent)' }} />
-            <span style={{ fontWeight: 600, fontSize: '14px' }}>下单客户与配送信息</span>
+  return <ConfigProvider button={{ autoInsertSpace: false }} locale={zhCN} theme={{ token: { borderRadius: 5, fontSize: 14 } }}>
+    <div className="sales-entry" inert={submitting}>
+      <h1>销售开单工作台</h1>
+      <Card size="small">
+        <div className="entry-fields">
+          <div><label>客户</label>
+            <Select aria-label="客户" placeholder="名称、拼音码、编号或电话" disabled={customerLocked}
+                showSearch={{ filterOption: false, onSearch: setSearch }} labelInValue
+                value={customer ? { value: customer.id, label: customer.name } : undefined}
+                options={customers.map(c => ({ value: c.id, label: c.name, customer: c }))}
+                optionRender={({ data }) => <div className="entry-option"><span>{data.label}</span><span>{data.customer.phone || data.customer.code}</span></div>}
+                onSelect={({value}) => {
+                  const c = customers.find(c => c.id === value);
+                  if (!c) return;
+                  const active = c.addresses.filter(a => a.active);
+                  choose({ customer: c, address: active.find(a => a.isDefault) ?? active[0] });
+                }} />
           </div>
-
-          <button
-            type="button"
-            onClick={() => setCustomerModalOpen(true)}
-            className="btn btn-secondary btn-sm"
-          >
-            {selectedCustomer ? '更换客户/地址' : '选择客户与地址'}
-          </button>
-        </div>
-
-        <div className="card-body" style={{ padding: '14px 18px' }}>
-          {!selectedCustomer ? (
-            <div
-              onClick={() => setCustomerModalOpen(true)}
-              style={{
-                cursor: 'pointer',
-                border: '1px dashed var(--border-strong)',
-                borderRadius: 'var(--radius-sm)',
-                padding: '16px',
-                textAlign: 'center',
-                color: 'var(--text-muted)',
-                fontSize: '13px',
-                backgroundColor: 'var(--bg-surface-subtle)',
-              }}
-            >
-              点击选择客户门店及配送地址，开启开单流程
-            </div>
-          ) : (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px', fontSize: '13px' }}>
-              <div>
-                <span style={{ color: 'var(--text-subtle)', fontSize: '11px', display: 'block' }}>客户名称 / 编码</span>
-                <span style={{ fontWeight: 600, color: 'var(--text-main)', fontSize: '14px' }}>{selectedCustomer.name}</span>
-                <span className="badge badge-default" style={{ marginLeft: '6px' }}>{selectedCustomer.code}</span>
-              </div>
-
-              <div>
-                <span style={{ color: 'var(--text-subtle)', fontSize: '11px', display: 'block' }}>联系人 / 电话</span>
-                <span>
-                  {deliverySnapshot?.contactName || selectedAddress?.contactName || selectedCustomer.contactName || '无'}{' '}
-                  {deliverySnapshot?.phone || selectedAddress?.phone || selectedCustomer.phone
-                    ? `(${deliverySnapshot?.phone || selectedAddress?.phone || selectedCustomer.phone})`
-                    : ''}
-                </span>
-              </div>
-
-              <div>
-                <span style={{ color: 'var(--text-subtle)', fontSize: '11px', display: 'block' }}>配送地址</span>
-                <span>{selectedAddress ? selectedAddress.address : (deliverySnapshot?.address || '自提 / 现场交接')}</span>
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Order Lines Card */}
-      <div className="card">
-        <div className="card-header" style={{ padding: '12px 18px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <CartIcon size={18} style={{ color: 'var(--accent)' }} />
-            <span style={{ fontWeight: 600, fontSize: '14px' }}>
-              订单商品明细 ({orderLines.length} 行)
-            </span>
+          <div><label>默认仓库</label>
+            <Select aria-label="默认仓库" placeholder="选择仓库" disabled={busy} value={warehouseId || undefined}
+              options={warehouseOptions} onChange={setWarehouseId} />
           </div>
-
-          <button
-            type="button"
-            onClick={() => {
-              if (!selectedCustomer) {
-                setCustomerModalOpen(true);
-                return;
-              }
-              setPickerModalOpen(true);
-            }}
-            className="btn btn-accent btn-sm"
-          >
-            <PlusIcon size={16} />
-            <span>批量添加商品</span>
-          </button>
+          <div><label>配送地址</label>
+            <Space.Compact block>
+              <Select aria-label="配送地址" placeholder="选择或填写地址" disabled={!customer} value={address?.id ?? (deliverySnapshot &&
+                  [deliverySnapshot.contactName, deliverySnapshot.phone, deliverySnapshot.address].join(' · '))}
+                options={customer?.addresses.filter(a => a.active).map(a => ({ value: a.id, label: [a.contactName, a.phone, a.address].filter(Boolean).join(' · ') }))}
+                onChange={id => setSelection({ customer: customer!, address: customer?.addresses.find(a => a.id === id) })} />
+              <Button disabled={customerLocked} onClick={() => setCustomerOpen(true)}>{customer ? '更换客户/地址' : '选择客户与地址'}</Button>
+            </Space.Compact>
+          </div>
+          <div className="entry-remark"><label htmlFor="entry-note">整单备注</label>
+            <Input id="entry-note" value={remark} placeholder="填写整单运输、发票或交接特别要求（选填）" onChange={e => setRemark(e.target.value)} />
+          </div>
         </div>
+        {customer && !validAddress && <Alert showIcon type="warning" title="请通过更换客户/地址填写配送信息" />}
+      </Card>
+      <Card className="entry-goods" size="small" title={'订单商品明细 (' + lines.length + ' 行)'}
+        extra={<Button type="primary" ghost icon={<PlusOutlined />} disabled={!customer || !warehouseId || busy}
+          onClick={() => setPickerOpen(true)}>批量添加商品</Button>}>
+        <EntryLines lines={lines} warehouses={warehouses} quote={result?.quote} update={update}
+          remove={l => setLines(prev => prev.filter(x => x.clientLineId !== l.clientLineId))}
+          duplicate={l => {
+            if (l.pricing) return;
+            const copy = { ...switchAllocationMode(l, 'auto'), clientLineId: api.generateIdempotencyKey() };
+            setLines(prev => [...prev, copy]);
+          }} />
+        <QuickProduct customerId={customer?.id ?? ''} warehouseId={warehouseId} onBusy={setBusy}
+          onAdd={line => setLines(prev => [...prev, line])} />
+        {result?.quote?.warnings.map(w => <Alert key={w.code + w.message} title={w.message} type="warning" />)}
+      </Card>
 
-        <div className="card-body" style={{ padding: '14px 18px' }}>
-          {orderLines.length === 0 ? (
-            <div style={{ textAlign: 'center', padding: '36px', border: '1px dashed var(--border-default)', borderRadius: 'var(--radius-sm)' }}>
-              <BoxIcon size={36} style={{ color: 'var(--border-strong)', margin: '0 auto 10px auto' }} />
-              <div style={{ fontSize: '14px', fontWeight: 500, color: 'var(--text-main)' }}>暂无商品</div>
-              <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
-                点击“批量添加商品”打开批量选品弹窗，在同一个会话中多选商品并配置仓库与单价
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  if (!selectedCustomer) {
-                    setCustomerModalOpen(true);
-                    return;
-                  }
-                  setPickerModalOpen(true);
-                }}
-                className="btn btn-primary"
-                style={{ marginTop: '16px' }}
-              >
-                <PlusIcon size={16} />
-                <span>批量添加商品</span>
-              </button>
-            </div>
-          ) : (
-            <div>
-              {/* Table Column Headers */}
-              <div
-                className="hide-mobile"
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: '40px 1.5fr 1.2fr 1fr 1fr 1.2fr 1.2fr 90px',
-                  padding: '8px 12px',
-                  gap: '8px',
-                  fontSize: '11px',
-                  fontWeight: 600,
-                  color: 'var(--text-muted)',
-                  borderBottom: '1px solid var(--border-default)',
-                  marginBottom: '8px',
-                }}
-              >
-                <div>#</div>
-                <div>商品名称 / 规格</div>
-                <div>出货仓库</div>
-                <div>销售单位</div>
-                <div>数量</div>
-                <div>成交单价 (元)</div>
-                <div className="text-right">应付小计 (元)</div>
-                <div className="text-right">操作</div>
-              </div>
-
-              {/* Rows */}
-              {orderLines.map((line, idx) => {
-                const calcLine = quote?.calculation.lines.find(
-                  cl => cl.clientLineId === line.clientLineId
-                );
-                return (
-                  <OrderLineEditor
-                    key={line.clientLineId}
-                    line={line}
-                    index={idx}
-                    warehouses={warehouses}
-                    calculatedLine={calcLine}
-                    onChange={updated => handleUpdateLine(idx, updated)}
-                    onRemove={() => handleRemoveLine(idx)}
-                    onDuplicate={() => handleDuplicateLine(line)}
-                  />
-                );
-              })}
-            </div>
-          )}
+      <div className="entry-checkout">
+        {balanceError && <Alert type="warning" title={balanceError} />}
+        <div className="entry-funds">
+          <span>客户欠款 <b>¥{balance?.receivableBalance ?? '—'}</b></span>
+          <span>可抵扣 <b>¥{balance ? pay.available : '—'}</b>
+            <Button type="text" size="small" title="刷新余额" icon={<ReloadOutlined />} disabled={!customer}
+              onClick={() => setRefresh(n => n + 1)} /></span>
+          {calc && <span>预估成本 ¥{calc.costAmount}　毛利 ¥{calc.grossProfit}（{profitRate}）</span>}
         </div>
+        <div className="entry-money">
+          <div><div>整单优惠 (元)</div><Input aria-label="整单优惠" inputMode="decimal" placeholder="0.00" value={discount} onChange={e => setDiscount(e.target.value)} /></div>
+          <div><label>抹零 (元)</label><Input aria-label="抹零" inputMode="decimal" placeholder="0.00" value={roundOff} onChange={e => setRoundOff(e.target.value)} /></div>
+          <div><label>抵扣余额 (元)</label><Space.Compact block>
+            <Input aria-label="抵扣余额" inputMode="decimal" placeholder="0.00" value={payment.credit}
+              onChange={e => setPayment({ ...payment, credit: e.target.value })} />
+            <Button disabled={!balance || !pay.fullCredit} onClick={() => setPayment({ ...payment, credit: pay.fullCredit! })}>全抵</Button>
+          </Space.Compact></div>
+          <div><label>本次收款 (元)</label><Space.Compact block>
+            <Input aria-label="本次收款" inputMode="decimal" placeholder="0.00" value={payment.receipt}
+              onChange={e => setPayment({ ...payment, receipt: e.target.value })} />
+            <Button disabled={!pay.fullReceipt} onClick={() => setPayment({ ...payment, receipt: pay.fullReceipt! })}>设为全收</Button>
+          </Space.Compact></div>
+          <div><label>收款方式</label><Select aria-label="收款方式" value={payment.method}
+            onChange={(method: Settlement['method']) => setPayment({ ...payment, method })}
+            options={[{ value: 'cash', label: '现金' }, { value: 'wechat', label: '微信' }, { value: 'alipay', label: '支付宝' },
+              { value: 'bank_transfer', label: '银行转账' }, { value: 'other', label: '其他' }]} /></div>
+        </div>
+        {(payment.credit || payment.receipt) && <small>仅确认销售时登记收款和抵扣，草稿不保存这两项。</small>}
       </div>
 
-      {/* Quote Summary and Final Inputs */}
-      {orderLines.length > 0 && (
-        <OrderQuoteSummary
-          quote={quote}
-          loading={quoteLoading || quoteDirty}
-          discountAmount={discountAmount}
-          roundOffAmount={roundOffAmount}
-          onDiscountChange={val => {
-            resetIntentKeys();
-            setDiscountAmount(val);
-          }}
-          onRoundOffChange={val => {
-            resetIntentKeys();
-            setRoundOffAmount(val);
-          }}
-        />
-      )}
-
-      {/* Order Remarks Card */}
-      <div className="card">
-        <div className="card-body" style={{ padding: '12px 18px' }}>
-          <label style={{ display: 'block', fontSize: '12px', fontWeight: 500, color: 'var(--text-muted)', marginBottom: '4px' }}>
-            整单备注说明
-          </label>
-          <input
-            type="text"
-            className="input"
-            placeholder="填写整单运输、发票或交接特别要求..."
-            value={remark}
-            onChange={e => {
-              resetIntentKeys();
-              setRemark(e.target.value);
-            }}
-          />
-        </div>
-      </div>
-
-      {/* Bottom Sticky Action Bar */}
       <div className="order-bottom-actions-bar">
+        {(invalid || result?.error) && <div className="entry-error">报价提示　{invalid || result?.error}</div>}
+        {(pay.error || error) && <Alert type="error" showIcon title={pay.error || error} closable={!pay.error} onClose={() => setError('')} />}
         <div className="order-bottom-actions-inner">
           <div className="order-bottom-summary-text">
-            {orderLines.length > 0 ? (
-              <span>已选 <strong>{orderLines.length}</strong> 行商品 {quote ? `· 预估总额: ¥${quote.calculation.totalAmount}` : ''}</span>
-            ) : (
-              <span style={{ color: 'var(--text-muted)' }}>尚未添加订单商品</span>
-            )}
+            <span>{lines.length} 行 · 小计 {calc ? '¥' + calc.subtotalAmount : '—'}</span>
+            <span>应收 <strong>{calc ? '¥' + calc.totalAmount : payload && !result ? '核算中' : '—'}</strong></span>
+            <span>本次欠款 <b>{pay.remaining ? '¥' + pay.remaining : '—'}</b></span>
           </div>
-          <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
-            <button
-              type="button"
-              onClick={handleSaveDraft}
-              disabled={submitting || !selectedCustomer || orderLines.length === 0 || lineErrorsExist || Boolean(moneyInputError)}
-              className="btn btn-secondary"
-            >
-              保存为草稿
-            </button>
-            <button
-              type="button"
-              onClick={handleConfirmOrder}
-              disabled={submitting || !selectedCustomer || orderLines.length === 0 || lineErrorsExist || Boolean(moneyInputError) || !quote || quoteLoading || quoteDirty}
-              className="btn btn-primary"
-            >
-              <CheckIcon size={16} />
-              <span>{submitting ? '正在提交...' : '确认销售订单'}</span>
-            </button>
-          </div>
+          <Space>
+            <Button onClick={() => submit(false)} disabled={!enabled}>保存为草稿</Button>
+            <Button type="primary" loading={submitting} onClick={() => submit(true)}
+              disabled={!enabled || !calc || !!pay.error}>确认销售订单</Button>
+          </Space>
         </div>
       </div>
-
-      {/* Customer Picker Modal */}
-      <CustomerPickerModal
-        isOpen={customerModalOpen}
-        onClose={() => setCustomerModalOpen(false)}
-        selectedCustomerId={selectedCustomer?.id}
-        selectedAddressId={selectedAddress?.id}
-        onConfirm={({ customer, address, deliverySnapshot: snap }) => {
-          resetIntentKeys();
-          setSelectedCustomer(customer);
-          setSelectedAddress(address);
-          setDeliverySnapshot(snap);
-        }}
-      />
-
-      {/* Batch Product Picker Modal */}
-      <BatchProductPicker
-        isOpen={pickerModalOpen}
-        onClose={() => setPickerModalOpen(false)}
-        customerId={selectedCustomer?.id || ''}
-        warehouses={warehouses}
-        onConfirm={handleAddLinesFromPicker}
-      />
+      <CustomerPickerModal isOpen={customerOpen} onClose={() => setCustomerOpen(false)} selectedCustomerId={customer?.id}
+        selectedAddressId={address?.id} onConfirm={choose} />
+      <BatchProductPicker isOpen={pickerOpen} onClose={() => setPickerOpen(false)} customerId={customer?.id ?? ''}
+        warehouses={pickerWarehouses} onConfirm={added => setLines(prev => [...prev, ...added])} />
     </div>
-  );
+  </ConfigProvider>;
 }

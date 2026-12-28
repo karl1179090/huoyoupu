@@ -216,7 +216,9 @@ export async function quoteCustomerPrice(sql: Sql, customerId: string, productId
   return parseSchema('PriceQuote', { unitPrice: rule.rows[0]?.unit_price ?? unit.defaultSalePrice, source: rule.rows[0] ? 'customer_rule' : 'default', sourceOrderId: null, sourceRevisionId: null, sourceLineId: null, sourceConfirmedAt: null, sourceNetAmount: null });
 }
 
-export interface ListOptions { cursor?: string; limit?: number; q?: string; includeInactive?: boolean }
+export interface ListOptions { cursor?: string; limit?: number; q?: string; includeInactive?: boolean;
+  warehouseId?: string; inStockOnly?: boolean; historyCustomerId?: string; barcode?: string; activeOnly?: boolean;
+}
 function like(value: string): string { return `%${value.replace(/[\\%_]/g, '\\$&')}%`; }
 function decodeCursor(cursor: string | undefined, scope: string): string | undefined {
   if (!cursor) return undefined;
@@ -230,20 +232,57 @@ function encodeCursor(scope: string, key: string): string { return Buffer.from(J
 export async function listCatalog(sql: Sql, kind: 'Product' | 'Customer' | 'Warehouse', options: ListOptions = {}): Promise<SchemaValue<'ProductPage'> | SchemaValue<'CustomerPage'> | SchemaValue<'WarehousePage'>> {
   const limit = options.limit ?? 50;
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 200) fail('INVALID_REQUEST', 400, '分页数量无效');
-  const scope = JSON.stringify([kind, options.q ?? '', options.includeInactive ?? false]);
+  const { warehouseId, inStockOnly, historyCustomerId, barcode, activeOnly } = options;
+  if (inStockOnly && !warehouseId) fail('INVALID_REQUEST', 400, '筛选有货商品需要指定仓库');
+  const scope = JSON.stringify([kind, options.q ?? '', options.includeInactive ?? false,
+    warehouseId, !!inStockOnly, historyCustomerId, barcode, !!activeOnly]);
   const after = decodeCursor(options.cursor, scope);
   if (after) parseSchema('Id', after);
   const query = like(options.q ?? '');
   let result;
   if (kind === 'Product') result = await sql.query<{ id: string; data: unknown }>(`
-    SELECT p.id,v.data FROM products p JOIN catalog_products v ON v.id=p.id
+    SELECT p.id, CASE WHEN $6::uuid IS NULL THEN v.data
+      ELSE v.data || jsonb_build_object('stockQuantityBase',COALESCE(s.quantity_base,0)) END AS data
+    FROM products p JOIN catalog_products v ON v.id=p.id
+    LEFT JOIN stock_balances s ON s.product_id=p.id AND s.warehouse_id=$6
     WHERE ($1::uuid IS NULL OR p.id>$1::uuid) AND ($2::boolean OR p.active)
-    AND ($3='' OR p.name ILIKE $4 OR p.code ILIKE $4 OR p.effective_mnemonic ILIKE $4
+    AND ($3='' OR p.name ILIKE $4 OR p.code ILIKE $4 OR p.effective_mnemonic ILIKE $4 OR p.specification ILIKE $4
       OR EXISTS(SELECT 1 FROM product_barcodes b WHERE b.product_id=p.id AND b.barcode_value ILIKE $4))
-    ORDER BY p.id LIMIT $5`, [after ?? null, options.includeInactive ?? false, options.q ?? '', query, limit + 1]);
-  else {
-    const table = kind === 'Customer' ? 'customers' : 'warehouses';
-    result = await sql.query<{ id: string; data: unknown }>(`SELECT t.id,v.data FROM ${table} t JOIN ${readModels[kind]} v ON v.id=t.id WHERE ($1::uuid IS NULL OR t.id>$1::uuid) AND ($2='' OR t.name ILIKE $3 OR t.code ILIKE $3) ORDER BY t.id LIMIT $4`, [after ?? null, options.q ?? '', query, limit + 1]);
+    AND (NOT $7::boolean OR s.quantity_base>0)
+    AND ($8::uuid IS NULL OR EXISTS(
+      SELECT 1 FROM sales_orders o JOIN revision_lines l ON l.revision_id=o.current_revision_id
+      WHERE o.customer_id=$8 AND o.status='confirmed' AND l.product_id=p.id
+        AND l.kind<>'return_history' AND l.quantity_base>l.returned_quantity_base))
+    AND ($9::text IS NULL OR EXISTS(SELECT 1 FROM product_barcodes b WHERE b.product_id=p.id AND b.barcode_value=$9))
+    ORDER BY p.id LIMIT $5`, [after ?? null, options.includeInactive ?? false, options.q ?? '', query, limit + 1,
+      warehouseId ?? null, !!inStockOnly, historyCustomerId ?? null, barcode ?? null]);
+  else if (kind === 'Customer') {
+    // Only initials queries need transliteration. Hydrate addresses for one page only.
+    const initials = options.q?.toLowerCase() ?? '';
+    const matchInitials = /^[a-z0-9]*[a-z][a-z0-9]*$/.test(initials);
+    const ids: string[] = [];
+    let cursor = after;
+    const size = matchInitials ? 500 : limit + 1;
+    while (ids.length <= limit) {
+      const candidates = await sql.query<{id: string; name: string; direct: boolean}>(`
+        SELECT * FROM (
+          SELECT c.id, c.name, ($2='' OR c.name ILIKE $3 OR c.code ILIKE $3 OR c.contact_name ILIKE $3 OR c.phone ILIKE $3
+            OR EXISTS(SELECT 1 FROM customer_addresses a WHERE a.customer_id=c.id AND a.active
+              AND (a.phone ILIKE $3 OR a.contact_name ILIKE $3))) AS direct
+          FROM customers c WHERE ($1::uuid IS NULL OR c.id>$1) AND (NOT $4::boolean OR c.active)
+        ) matches WHERE direct OR $5::boolean ORDER BY id LIMIT $6`,
+        [cursor ?? null, initials, query, !!activeOnly, matchInitials, size]);
+      for (const row of candidates.rows) {
+        if (row.direct || generateMnemonic(row.name).includes(initials)) ids.push(row.id);
+        if (ids.length > limit) break;
+      }
+      if (candidates.rows.length < size) break;
+      cursor = candidates.rows.at(-1)!.id;
+    }
+    result = await sql.query<{id: string; data: unknown}>(
+      'SELECT id,data FROM catalog_customers WHERE id=ANY($1::uuid[]) ORDER BY id', [ids]);
+  } else {
+    result = await sql.query<{ id: string; data: unknown }>(`SELECT t.id,v.data FROM warehouses t JOIN catalog_warehouses v ON v.id=t.id WHERE ($1::uuid IS NULL OR t.id>$1::uuid) AND ($2='' OR t.name ILIKE $3 OR t.code ILIKE $3) ORDER BY t.id LIMIT $4`, [after ?? null, options.q ?? '', query, limit + 1]);
   }
   const page = result.rows.slice(0, limit);
   return parseSchema(`${kind}Page`, { items: page.map(row => row.data), nextCursor: result.rows.length > limit ? encodeCursor(scope, page.at(-1)!.id) : null, asOf: new Date().toISOString() });

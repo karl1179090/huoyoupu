@@ -430,7 +430,7 @@
     "/products": {
       "get": {
         "operationId": "listProducts",
-        "summary": "商品名称、编码、条码和助记码检索",
+        "summary": "按名称、规格、编码、条码、助记码及仓库和成交条件检索商品",
         "tags": [
           "products"
         ],
@@ -460,6 +460,41 @@
             "schema": {
               "type": "boolean",
               "default": false
+            }
+          },
+          {
+            "name": "warehouseId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "inStockOnly",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
+            "name": "historyCustomerId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "barcode",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
             }
           }
         ],
@@ -1012,7 +1047,7 @@
     "/customers": {
       "get": {
         "operationId": "listCustomers",
-        "summary": "客户检索",
+        "summary": "按名称、助记码、编码、联系人或电话检索客户",
         "tags": [
           "customers"
         ],
@@ -1033,6 +1068,15 @@
             "schema": {
               "type": "string",
               "maxLength": 200
+            }
+          },
+          {
+            "name": "activeOnly",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false
             }
           }
         ],
@@ -3455,7 +3499,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/VersionInput"
+                "$ref": "#/components/schemas/OrderConfirmInput"
               }
             }
           }
@@ -6964,6 +7008,9 @@
           },
           "version": {
             "$ref": "#/components/schemas/Version"
+          },
+          "stockQuantityBase": {
+            "$ref": "#/components/schemas/Quantity"
           }
         },
         "required": [
@@ -12773,6 +12820,52 @@
           "version",
           "asOf",
           "customerName"
+        ]
+      },
+      "OrderSettlement": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "receiptAmount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "balanceAmount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "cash",
+              "bank_transfer",
+              "wechat",
+              "alipay",
+              "other"
+            ]
+          },
+          "expectedAccountVersion": {
+            "$ref": "#/components/schemas/Version"
+          }
+        },
+        "required": [
+          "receiptAmount",
+          "balanceAmount",
+          "method",
+          "expectedAccountVersion"
+        ]
+      },
+      "OrderConfirmInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "expectedVersion": {
+            "$ref": "#/components/schemas/Version"
+          },
+          "settlement": {
+            "$ref": "#/components/schemas/OrderSettlement"
+          }
+        },
+        "required": [
+          "expectedVersion"
         ]
       }
     },

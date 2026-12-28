@@ -4,10 +4,8 @@ import * as api from './api/client.js';
 import { useAuth } from './context/AuthContext.js';
 import { AppLayout, type PageId } from './components/layout/AppLayout.js';
 import { LoginPage } from './pages/auth/LoginPage.js';
-import { OrderCreatePage } from './pages/sales/OrderCreatePage.js';
 import { OrderListPage } from './pages/sales/OrderListPage.js';
 import { OrderDetailPage } from './pages/sales/OrderDetailPage.js';
-import { OrderEditPage } from './pages/sales/OrderEditPage.js';
 import { OrderPrintPreview } from './pages/printing/OrderPrintPreview.js';
 import { ProductListPage } from './pages/catalog/ProductListPage.js';
 import { CustomerListPage } from './pages/catalog/CustomerListPage.js';
@@ -31,6 +29,9 @@ import {
 } from './navigation.js';
 
 export { NavigationTarget, resolveSourceHref, ADMIN_ONLY_PAGES };
+
+const OrderCreatePage = React.lazy(() => import('./pages/sales/OrderCreatePage.js').then(m => ({ default: m.OrderCreatePage })));
+const OrderEditPage = React.lazy(() => import('./pages/sales/OrderEditPage.js').then(m => ({ default: m.OrderEditPage })));
 
 export function App() {
   const { user, loading, isAdmin, isEmployee } = useAuth();
@@ -565,7 +566,7 @@ export function App() {
           setActivePage(p);
         }}
       >
-        {renderContent()}
+        <React.Suspense fallback={<div role="status">正在加载单据…</div>}>{renderContent()}</React.Suspense>
       </AppLayout>
 
       {/* Unresolved Source Fallback Modal with Copyable Metadata */}

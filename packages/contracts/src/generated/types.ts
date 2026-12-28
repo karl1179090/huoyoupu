@@ -92,7 +92,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 商品名称、编码、条码和助记码检索 */
+        /** 按名称、规格、编码、条码、助记码及仓库和成交条件检索商品 */
         get: operations["listProducts"];
         put?: never;
         /** 创建商品及初始单位 */
@@ -179,7 +179,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 客户检索 */
+        /** 按名称、助记码、编码、联系人或电话检索客户 */
         get: operations["listCustomers"];
         put?: never;
         /** 创建客户 */
@@ -1171,6 +1171,7 @@ export interface components {
             barcodes: components["schemas"]["Barcode"][];
             active: boolean;
             version: components["schemas"]["Version"];
+            stockQuantityBase?: components["schemas"]["Quantity"];
         };
         AddressInput: {
             label?: string;
@@ -2350,6 +2351,17 @@ export interface components {
             asOf: components["schemas"]["Instant"];
             customerName: string;
         };
+        OrderSettlement: {
+            receiptAmount: components["schemas"]["Money"];
+            balanceAmount: components["schemas"]["Money"];
+            /** @enum {string} */
+            method: "cash" | "bank_transfer" | "wechat" | "alipay" | "other";
+            expectedAccountVersion: components["schemas"]["Version"];
+        };
+        OrderConfirmInput: {
+            expectedVersion: components["schemas"]["Version"];
+            settlement?: components["schemas"]["OrderSettlement"];
+        };
     };
     responses: {
         /** @description 结构化错误，按 code 处理，详见 api-contract.md。 */
@@ -2593,6 +2605,10 @@ export interface operations {
                 limit?: components["parameters"]["Limit"];
                 q?: string;
                 includeInactive?: boolean;
+                warehouseId?: components["schemas"]["Id"];
+                inStockOnly?: boolean;
+                historyCustomerId?: components["schemas"]["Id"];
+                barcode?: string;
             };
             header?: never;
             path?: never;
@@ -2866,6 +2882,7 @@ export interface operations {
                 cursor?: components["parameters"]["Cursor"];
                 limit?: components["parameters"]["Limit"];
                 q?: string;
+                activeOnly?: boolean;
             };
             header?: never;
             path?: never;
@@ -3958,7 +3975,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["VersionInput"];
+                "application/json": components["schemas"]["OrderConfirmInput"];
             };
         };
         responses: {

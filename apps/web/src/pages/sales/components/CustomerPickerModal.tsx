@@ -38,7 +38,7 @@ export function CustomerPickerModal({
   const loadCustomers = async (q: string) => {
     setLoading(true);
     try {
-      const res = await api.listCustomers({ q: q.trim() || undefined, limit: 50 });
+      const res = await api.listCustomers({ activeOnly: true, q: q.trim() || undefined, limit: 50 });
       setCustomers(res.items);
       if (selectedCustomerId) {
         const found = res.items.find(c => c.id === selectedCustomerId);

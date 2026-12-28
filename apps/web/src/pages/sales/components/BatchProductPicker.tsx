@@ -1,9 +1,10 @@
+import { Alert, Checkbox } from 'antd';
+import { quickLine, priceFor } from './entryLogic.js';
 import React, { useState, useEffect, useRef } from 'react';
 import type {
   Product,
   Warehouse,
   Batch,
-  Unit,
 } from '../../../api/types.js';
 import {
   type PickerLineItem,
@@ -67,40 +68,46 @@ export function BatchProductPicker({
   // Unit change request counter per line to prevent race conditions
   const lineReqSeqRef = useRef<Record<string, number>>({});
 
+  const [adding, setAdding] = useState(0);
+  const [addError, setAddError] = useState('');
+  const [inStockOnly, setInStockOnly] = useState(false);
+  const [historyOnly, setHistoryOnly] = useState(false);
+  const [searchError, setSearchError] = useState('');
+  const warehouseId = warehouses[0]?.id;
   useEffect(() => {
+    bumpSession(sessionTrackerRef.current);
     if (!isOpen) {
-      bumpSession(sessionTrackerRef.current);
       setSearchQuery('');
       setSessionLines([]);
       setSelectedProduct(null);
       setMobileTab('catalog');
-      return;
+      setBatchCache({});
+      setAdding(0);
+      setAddError('');
+      setHistoryOnly(false);
+      setInStockOnly(false);
     }
-    const curGen = bumpSession(sessionTrackerRef.current);
-    void searchProducts('', curGen);
   }, [isOpen]);
 
-  const searchProducts = async (q: string, targetGen?: number) => {
-    const curGen = targetGen ?? sessionTrackerRef.current.gen;
+  useEffect(() => {
+    if (!isOpen) return;
+    let active = true;
     setLoading(true);
-    try {
-      const res = await api.listProducts({ q: q.trim() || undefined, limit: 50, includeInactive: false });
-      if (!isSessionCurrent(sessionTrackerRef.current, curGen)) return;
-      setProducts(res.items);
-      if (res.items.length > 0 && !selectedProduct) {
-        setSelectedProduct(res.items[0]!);
-      }
-    } catch {
-      // Keep state
-    } finally {
-      if (isSessionCurrent(sessionTrackerRef.current, curGen)) setLoading(false);
-    }
-  };
-
-  const handleSearchChange = (val: string) => {
-    setSearchQuery(val);
-    void searchProducts(val);
-  };
+    setProducts([]);
+    setSearchError('');
+    const timer = setTimeout(() => {
+      api.listProducts({ q: searchQuery.trim(), warehouseId, inStockOnly,
+        historyCustomerId: historyOnly ? customerId : undefined, limit: 100 })
+        .then(({items}) => {
+          if (!active) return;
+          setProducts(items);
+          setSelectedProduct(items[0] ?? null);
+        })
+        .catch(() => { if (active) setSearchError('商品搜索失败，请重试'); })
+        .finally(() => { if (active) setLoading(false); });
+    }, 180);
+    return () => { active = false; clearTimeout(timer); };
+  }, [isOpen, searchQuery, warehouseId, customerId, historyOnly, inStockOnly]);
 
   const loadBatchesFor = async (productId: string, warehouseId: string) => {
     const key = `${productId}:${warehouseId}`;
@@ -116,88 +123,48 @@ export function BatchProductPicker({
     }
   };
 
-  // Add a product to the session list with generation protection
   const addProductToSession = async (prod: Product) => {
-    const curGen = sessionTrackerRef.current.gen;
-    const defaultWarehouseId = warehouses[0]?.id || '';
-    const defaultUnit = prod.units.find(u => u.id === prod.baseUnitId) || prod.units[0];
-    const unitId = defaultUnit?.id || '';
-
-    let initialPrice = defaultUnit?.defaultSalePrice || '0.00';
-    let source = '默认价';
-
-    if (customerId && unitId) {
-      try {
-        const quote = await api.getCustomerPriceQuote(customerId, { productId: prod.id, unitId });
-        if (!isSessionCurrent(sessionTrackerRef.current, curGen)) return;
-        initialPrice = quote.unitPrice;
-        source = quote.source === 'history' ? '历史成交价' : quote.source === 'customer_rule' ? '专属价' : '默认价';
-      } catch {
-        // Fallback to default
+    const gen = sessionTrackerRef.current.gen;
+    if (!warehouseId || !customerId) return;
+    setAdding(n => n + 1);
+    try {
+      const line = await quickLine(prod, warehouseId, customerId);
+      if (isSessionCurrent(sessionTrackerRef.current, gen)) {
+        setSessionLines(prev => addLineToSession(prev, line));
       }
-    }
-
-    if (!isSessionCurrent(sessionTrackerRef.current, curGen)) return;
-
-    const newLine: PickerLineItem = {
-      clientLineId: 'line-' + Math.random().toString(36).substring(2, 9),
-      productId: prod.id,
-      productName: prod.name,
-      specification: prod.specification,
-      warehouseId: defaultWarehouseId,
-      unitId,
-      quantity: 1,
-      quantityRaw: '1',
-      unitPrice: initialPrice,
-      priceEdited: false,
-      allocationMode: 'auto',
-      batchSelections: [],
-      units: prod.units,
-      baseUnitId: prod.baseUnitId,
-      priceSource: source,
-    };
-
-    setSessionLines(prev => addLineToSession(prev, newLine));
-    if (defaultWarehouseId) {
-      void loadBatchesFor(prod.id, defaultWarehouseId);
+    } catch {
+      if (isSessionCurrent(sessionTrackerRef.current, gen)) setAddError(prod.name + ' 未能添加，请检查单位及报价后重试');
+    } finally {
+      if (isSessionCurrent(sessionTrackerRef.current, gen)) setAdding(n => n - 1);
     }
   };
 
   const updateLine = (clientLineId: string, patch: Partial<PickerLineItem>) => {
-    setSessionLines(prev =>
-      prev.map(item => {
-        if (item.clientLineId !== clientLineId) return item;
-        const updated = { ...item, ...patch };
-
-        // If warehouse changed, clear previous batches and reload
-        if (patch.warehouseId && patch.warehouseId !== item.warehouseId) {
-          updated.batchSelections = [];
-          void loadBatchesFor(item.productId, patch.warehouseId);
-        }
-
-        // If unit changed, fetch recommended price for new unit with race protection
-        if (patch.unitId && patch.unitId !== item.unitId && customerId) {
-          const reqSeq = (lineReqSeqRef.current[clientLineId] || 0) + 1;
-          lineReqSeqRef.current[clientLineId] = reqSeq;
-          const targetUnitId = patch.unitId;
-
-          void api.getCustomerPriceQuote(customerId, { productId: item.productId, unitId: targetUnitId })
-            .then(q => {
-              if (lineReqSeqRef.current[clientLineId] !== reqSeq) return;
-              const source = q.source === 'history' ? '历史成交价' : q.source === 'customer_rule' ? '专属价' : '默认价';
-              setSessionLines(curr =>
-                curr.map(l => {
-                  if (l.clientLineId !== clientLineId) return l;
-                  return applyPriceQuoteToLine(l, q.unitPrice, source, targetUnitId);
-                })
-              );
-            })
-            .catch(() => {});
-        }
-
-        return updated;
-      })
-    );
+    const line = sessionLines.find(l => l.clientLineId === clientLineId);
+    if (!line) return;
+    if (patch.warehouseId && patch.warehouseId !== line.warehouseId) {
+      const newWarehouse = patch.warehouseId;
+      patch = { ...patch, batchSelections: [], batchSelectionsRaw: {}, batchSelectionErrors: {}, stockQuantityBase: undefined };
+      if (line.allocationMode === 'manual') void loadBatchesFor(line.productId, newWarehouse);
+      api.getStockBalances({ productId: line.productId, warehouseId: newWarehouse }).then(res => {
+        setSessionLines(prev => prev.map(l => l.clientLineId === clientLineId && l.warehouseId === newWarehouse
+          ? { ...l, stockQuantityBase: res.items[0]?.quantityBase ?? 0 } : l));
+      }).catch(() => setAddError('无法刷新分仓库存，请在开单页核对报价'));
+    }
+    if (patch.unitId && patch.unitId !== line.unitId) {
+      const unitId = patch.unitId;
+      const seq = (lineReqSeqRef.current[clientLineId] ?? 0) + 1;
+      lineReqSeqRef.current[clientLineId] = seq;
+      patch = { ...patch, unitPrice: '', priceEdited: false, priceSource: '询价中' };
+      void priceFor(customerId, line.productId, unitId)
+        .catch(() => ({ unitPrice: '', priceSource: '询价失败，请填写单价' }))
+        .then(price => {
+          if (lineReqSeqRef.current[clientLineId] !== seq) return;
+          setSessionLines(prev => prev.map(l => l.clientLineId === clientLineId
+            ? applyPriceQuoteToLine(l, price.unitPrice, price.priceSource, unitId) : l));
+        });
+    }
+    setSessionLines(prev => prev.map(l => l.clientLineId === clientLineId ? { ...l, ...patch } : l));
   };
 
   const handleQuantityInputChange = (clientLineId: string, rawVal: string) => {
@@ -227,7 +194,7 @@ export function BatchProductPicker({
   const validation = validateSession(sessionLines, batchCache);
 
   const handleConfirm = () => {
-    if (!validation.valid) return;
+    if (!validation.valid || adding > 0) return;
     onConfirm(sessionLines);
     bumpSession(sessionTrackerRef.current);
     onClose();
@@ -297,15 +264,20 @@ export function BatchProductPicker({
                 style={{ paddingLeft: '32px' }}
                 placeholder="搜索商品名称、规格、条码或助记码(如 500mljy)..."
                 value={searchQuery}
-                onChange={e => handleSearchChange(e.target.value)}
+                onChange={e => setSearchQuery(e.target.value)}
               />
             </div>
 
+            {addError && <Alert type="error" title={addError} closable onClose={() => setAddError('')} />}
+            <div>
+              <Checkbox checked={inStockOnly} onChange={e => setInStockOnly(e.target.checked)}>只看有货</Checkbox>
+              <Checkbox checked={historyOnly} onChange={e => setHistoryOnly(e.target.checked)}>只看历史成交</Checkbox>
+            </div>
             <div style={{ flex: '1 1 auto', minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', border: '1px solid var(--border-default)', borderRadius: 'var(--radius-sm)', background: 'var(--bg-surface)' }}>
               {loading && products.length === 0 ? (
                 <div style={{ padding: '24px', textAlign: 'center', color: 'var(--text-subtle)', fontSize: '13px' }}>搜索商品中...</div>
               ) : products.length === 0 ? (
-                <div style={{ padding: '24px', textAlign: 'center', color: 'var(--text-subtle)', fontSize: '13px' }}>未找到匹配商品</div>
+                <div style={{ padding: '24px', textAlign: 'center', color: 'var(--text-subtle)', fontSize: '13px' }}>{searchError || '未找到匹配商品'}</div>
               ) : (
                 products.map(prod => {
                   const isFocused = selectedProduct?.id === prod.id;
@@ -335,6 +307,7 @@ export function BatchProductPicker({
                         </div>
                         <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '2px' }}>
                           规格: {prod.specification || '标准'} · 编码: {prod.code}
+                          {prod.stockQuantityBase != null && <div>{warehouses[0]?.name}库存 {prod.stockQuantityBase}{prod.units.find(u => u.id === prod.baseUnitId)?.name}</div>}
                         </div>
                       </div>
 
@@ -678,7 +651,7 @@ export function BatchProductPicker({
             <button
               onClick={handleConfirm}
               className="btn btn-primary"
-              disabled={!validation.valid}
+              disabled={!validation.valid || adding > 0}
               title={!validation.valid ? '请完善选品行数量或批次配置后再加入' : '统一加入订单'}
             >
               <CheckIcon size={16} />
