@@ -27,5 +27,13 @@ docs/verification/**/*.tap.txt
 .agents/
 .claude/
 
+# Share only the project's OpenSpec skills and Codex target.
+!/.agents/
+/.agents/**
+!/.agents/skills/
+!/.agents/skills/.openspec-target
+!/.agents/skills/openspec-*/
+!/.agents/skills/openspec-*/SKILL.md
+
 # Rejected design draft (kept locally only); see docs/ui/build-web-inventory-v1/gemini-handoff.md
 docs/ui/build-web-inventory-v1/v3/
