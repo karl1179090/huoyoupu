@@ -9,7 +9,7 @@ type LineQuery = NonNullable<OperationRequest<'listOrderLines'>['query']>;
 type Query = OrderQuery & LineQuery;
 type SearchRow = Pick<OrderRow, 'id' | 'order_no' | 'status' | 'customer_id' | 'version' | 'confirmed_at' | 'delivery_status' | 'updated_at'>
   & Parameters<typeof printSummaryFromRow>[0] & {
-    total: string; totals: SchemaValue<'OrderTotalsPublic'> | SchemaValue<'OrderTotalsAdmin'>; as_of: Date;
+    matching_selected_ids?: string[] | null; total: string; totals: SchemaValue<'OrderTotalsPublic'> | SchemaValue<'OrderTotalsAdmin'>; as_of: Date;
     business_at: Date; cursor_time: string; customer_name: string; revision_id: string; revision_no: string;
     amount: string; returned: string; position: number; current_revision_print_status: CurrentPrintStatus;
     warehouses?: SchemaValue<'OrderSummaryPublic'>['warehouses']; remark?: string;
@@ -83,6 +83,9 @@ async function search(sql: Sql, role: Role, q: Query, lines: boolean) {
   const values: string[] = [];
   const bind = (v: string) => '$' + values.push(v);
   const where = filters(q, lines, bind);
+  const selection = q.selectedIds
+    ? `, array_agg(id) FILTER (WHERE status='confirmed' AND id = ANY(string_to_array(${bind(q.selectedIds)}, ',')::uuid[])) AS matching_selected_ids`
+    : '';
   const orderBy = legacy ? 'id ASC' : 'business_at DESC, id DESC, position ASC';
   const seek = !after ? '' : legacy ? `WHERE id > ${bind(after)}`
     : `WHERE (business_at,id) < (${bind(at!)}::timestamptz,${bind(after)}::uuid)`;
@@ -109,7 +112,7 @@ async function search(sql: Sql, role: Role, q: Query, lines: boolean) {
         'totalAmount', ${amount('amount')}, 'returnAmount', ${amount('returned')}
         ${funds ? `, 'receivableAmount', ${amount('receivable_amount')}, 'receiptAmount', ${amount('receipt_amount')},
           'balanceAmount', ${amount('balance_amount')}, 'outstandingAmount', ${amount('outstanding_amount')}` : ''}
-      ) AS totals FROM matched
+      ) AS totals${selection} FROM matched
     ), selected AS (
       SELECT * ${funds ? `, ${orderSettlementJson} AS settlement` : ''}
       FROM matched settlement ${seek} ORDER BY ${orderBy}
@@ -157,7 +160,10 @@ async function search(sql: Sql, role: Role, q: Query, lines: boolean) {
   const nextCursor = !lines && rows.length > limit && last
     ? Buffer.from(JSON.stringify(legacy ? [scope, last.id] : [scope, last.id, last.cursor_time, page + 1])).toString('base64url')
     : null;
-  return {items, nextCursor, page, limit, total: Number(meta.total), totals: meta.totals, asOf: timestamp(meta.as_of)};
+  return {
+    items, nextCursor, page, limit, total: Number(meta.total), totals: meta.totals, asOf: timestamp(meta.as_of),
+    ...(q.selectedIds ? {matchingSelectedIds: meta.matching_selected_ids ?? []} : {})
+  };
 }
 
 export async function listOrders(sql: Sql, role: Role, query: OrderQuery = {}) {

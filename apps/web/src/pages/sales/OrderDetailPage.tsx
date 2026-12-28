@@ -210,7 +210,7 @@ function Detail({ orderId, initialRevisionId, embedded, onBack, onChanged, onEdi
   }
   const toolbar = <div className="od-actions">
     {!mobile && <Button type="text" icon={<ReloadOutlined />} disabled={working} onClick={changed}>刷新</Button>}
-    {confirmed && <Button disabled={working} icon={!mobile && <PrinterOutlined />} onClick={() => onPrintOrder(orderId, revision)}>打印预览</Button>}
+    {confirmed && !order.isDraftRevision && <Button disabled={working} icon={!mobile && <PrinterOutlined />} onClick={() => onPrintOrder(orderId, revision)}>打印预览</Button>}
     {canChange && (!mobile || !embedded) && <Button type="text" disabled={status.locked} icon={!mobile && <EditOutlined />}
       onClick={() => onEditOrder(orderId)}>{embedded ? '编辑' : '更正改单'}</Button>}
     {canPay && <Button disabled={status.locked} type="primary" autoInsertSpace={false} icon={!mobile && <CreditCardOutlined />}
@@ -270,7 +270,7 @@ function Detail({ orderId, initialRevisionId, embedded, onBack, onChanged, onEdi
       {!mobile && toolbar}
     </header>
     {history && <Alert type="info" title={'【历史版本只读快照 · 版本号 #v' + revisionNo + '】'}
-      description="订单、配送及打印状态显示当前情况。" action={<Button onClick={() => view()}>返回当前生效版本</Button>} />}
+      description={order.isDraftRevision ? "这是草稿版本，不能打印。下方状态为订单当前状态。" : "订单、配送及打印状态显示当前情况。"} action={<Button onClick={() => view()}>返回当前生效版本</Button>} />}
     <div className="od-status">
       <Tag color={draft ? 'gold' : confirmed ? 'green' : 'red'}>{draft ? '草稿' : confirmed ? '已确认' : '已作废'}</Tag>
       <Tag color={confirmed ? 'blue' : 'default'}>{delivered ? '已配送 ' + formatShanghaiDate(order.deliveredAt) : confirmed ? '待配送' : '未配送'}</Tag>

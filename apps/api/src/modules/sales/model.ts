@@ -80,10 +80,13 @@ export async function persistRevision(context:OperationContext,orderId:string,re
 export function returnableQuantity(line:Line):number {
  return line.readOnly ? 0 : line.quantityBase-line.returnedQuantityBase;
 }
+export function isDraftOperation(kind:string):boolean{
+ return kind==='createOrderDraft'||kind==='updateOrderDraft';
+}
 export async function getOrder(sql:Sql,id:string,revisionId?:string):Promise<Order>{
  const result=await sql.query<OrderRow>('SELECT * FROM sales_orders WHERE id=$1',[id]);const row=result.rows[0];if(!row)fail('NOT_FOUND','订单不存在',404);
  const selected=revisionId??row.current_revision_id;
- const revision=await sql.query('SELECT * FROM order_revisions WHERE id=$1 AND order_id=$2',[selected,id]);const r=revision.rows[0];if(!r)fail('NOT_FOUND','订单版本不存在',404);
+ const revision=await sql.query('SELECT r.*, op.kind AS operation_kind FROM order_revisions r JOIN business_operations op ON op.id=r.operation_id WHERE r.id=$1 AND r.order_id=$2',[selected,id]);const r=revision.rows[0];if(!r)fail('NOT_FOUND','订单版本不存在',404);
  const lines=await loadLines(sql,selected);
  // A revision keeps returns recorded while it was current, including carried history segments.
  // Voiding absorbs credits only for the current order, never for an earlier revision.
@@ -93,7 +96,7 @@ export async function getOrder(sql:Sql,id:string,revisionId?:string):Promise<Ord
  const details=lines.map(({dto,returnedNet})=>({
   ...dto,returnedNetAmount:returnedNet,returnableQuantityBase:canReturn?returnableQuantity(dto):0
  }));
- return parseSchema('OrderAdmin',{id:row.id,orderNo:row.order_no,status:row.status,version:Number(row.version),revisionId:selected,revisionNo:Number(r.revision_no),customerId:r.customer_id,customerPhone:r.customer_phone_snapshot,issuerName:r.issuer_name_snapshot,deliverySnapshot:r.address_snapshot,confirmedAt:row.confirmed_at?timestamp(row.confirmed_at):null,deliveryStatus:row.delivery_status,deliveredAt:row.delivered_at?timestamp(row.delivered_at):null,subtotalAmount:r.subtotal_amount,discountAmount:r.discount_amount,roundOffAmount:r.round_off_amount,totalAmount:r.total_amount,returnAmount,remark:r.remark,lines:details,...await orderPrintState(sql,id,row.current_revision_id),createdAt:timestamp(row.created_at),updatedAt:timestamp(row.updated_at),costAmount:r.cost_amount,grossProfit:r.gross_profit,accountChanges:[],isCurrentRevision:selected===row.current_revision_id});
+ return parseSchema('OrderAdmin',{id:row.id,orderNo:row.order_no,status:row.status,version:Number(row.version),revisionId:selected,revisionNo:Number(r.revision_no),customerId:r.customer_id,customerPhone:r.customer_phone_snapshot,issuerName:r.issuer_name_snapshot,deliverySnapshot:r.address_snapshot,confirmedAt:row.confirmed_at?timestamp(row.confirmed_at):null,deliveryStatus:row.delivery_status,deliveredAt:row.delivered_at?timestamp(row.delivered_at):null,subtotalAmount:r.subtotal_amount,discountAmount:r.discount_amount,roundOffAmount:r.round_off_amount,totalAmount:r.total_amount,returnAmount,remark:r.remark,lines:details,...await orderPrintState(sql,id,row.current_revision_id),createdAt:timestamp(row.created_at),updatedAt:timestamp(row.updated_at),costAmount:r.cost_amount,grossProfit:r.gross_profit,accountChanges:[],isDraftRevision:isDraftOperation(r.operation_kind),isCurrentRevision:selected===row.current_revision_id});
 }
 export async function orderHeader(sql:Sql,revisionId:string):Promise<Header>{
  const r=(await sql.query('SELECT * FROM order_revisions WHERE id=$1',[revisionId])).rows[0];if(!r)fail('NOT_FOUND','订单版本不存在',404);

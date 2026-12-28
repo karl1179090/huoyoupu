@@ -100,6 +100,12 @@ test('按上海日期左闭右开，草稿取创建时间，作废与草稿不�
                       WHEN status='confirmed' THEN '2026-12-28T00:00:00+08'::timestamptz END`, [voided.id]);
   const dates = new URLSearchParams({from: '2026-12-28T00:00:00+08:00', to: '2026-12-29T00:00:00+08:00'}).toString();
   const ids = [draft.id, ...[first.id, second.id].sort().reverse()];
+  const selected = [first.id, draft.id, second.id, voided.id].join(',');
+  const checked = await f.orders('page=1&limit=1&selectedIds=' + selected);
+  assert.equal(checked.total, 4);
+  assert.equal(checked.items.length, 1);
+  assert.deepEqual(checked.matchingSelectedIds?.sort(), [first.id, second.id].sort());
+  await f.get('/orders?selectedIds=invalid', undefined, 400);
   const result = await f.orders(dates);
   assert.deepEqual(result.items.map(o => o.id), ids);
   assert.deepEqual(result.items.map(o => o.dateSource), ['created', 'confirmed', 'confirmed']);
@@ -158,7 +164,10 @@ test('多笔核销、退货、补打与改版不放大金额，收款和打印�
       lines: [{lineId: order.lines[0]!.id, quantityBase: 1}]});
   }
   const returned = parseSchema('OrderAdmin', await f.get(path));
+  const unprinted = () => f.orders('printStatus=unprinted&selectedIds=' + order.id);
+  assert.deepEqual((await unprinted()).matchingSelectedIds, [order.id]);
   await print(returned, 'user_confirmed');
+  assert.deepEqual((await unprinted()).matchingSelectedIds, []);
   await print(returned, 'user_confirmed');
   await print(returned, 'user_cancelled');
   const partial = await f.orders('paymentStatus=partial&printStatus=printed');

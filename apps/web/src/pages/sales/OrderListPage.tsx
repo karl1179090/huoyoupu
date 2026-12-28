@@ -62,7 +62,7 @@ export function OrderListPage({ onNewOrder, printing }: { onNewOrder: () => void
       const query = { ...common, page, limit };
       const next: Result = lines
         ? { view: 'lines', data: await api.listOrderLines({ ...query, product }) }
-        : { view: 'orders', data: await api.listOrders(query) };
+        : { view: 'orders', data: await api.listOrders({ ...query, selectedIds: selected.join(',') || undefined }) };
       if (!active) return;
       const last = Math.max(1, Math.ceil((next.data.total ?? next.data.items.length) / limit));
       if (page > last) {
@@ -72,7 +72,11 @@ export function OrderListPage({ onNewOrder, printing }: { onNewOrder: () => void
       }
       if (next.view === 'orders') {
         const invalid = new Set(next.data.items.filter(row => row.status !== 'confirmed').map(row => row.id));
-        setSelected(ids => next.data.total === 0 ? [] : ids.filter(id => !invalid.has(id)));
+        const matched = next.data.matchingSelectedIds && new Set(next.data.matchingSelectedIds);
+        // 只复核发起查询时勾选的订单，保留加载期间新增的选择和原有顺序。
+        const requested = new Set(selected);
+        setSelected(ids => next.data.total === 0 ? [] : ids.filter(id =>
+          !invalid.has(id) && (!matched || !requested.has(id) || matched.has(id))));
       }
       setResult(next);
       setLoading(false);
@@ -116,14 +120,6 @@ export function OrderListPage({ onNewOrder, printing }: { onNewOrder: () => void
   }
 
   function changed() {
-    // 操作有可能让该单退出原筛选，不能将它留在不可见的批量选择中。
-    if (detail && (filters.status || filters.paymentStatus || filters.printStatus || filters.customerName || filters.warehouseName)) {
-      setSelected(ids => ids.filter(id => id !== detail.id));
-    }
-    if (action?.kind === 'print' && filters.printStatus) {
-      const printed = new Set(action.orderIds ?? [action.id]);
-      setSelected(ids => ids.filter(id => !printed.has(id)));
-    }
     setRefresh(n => n + 1);
   }
 

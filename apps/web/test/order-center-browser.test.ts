@@ -55,6 +55,10 @@ test('订单中心：两种角色、跨仓查询、收款和抵扣、退货、�
       const response = await api.fetch(url.pathname + url.search, {
         method: req.method(), headers, data: req.postDataBuffer() ?? undefined,
       });
+      // 页面初始化会轮换同一会话的 CSRF 令牌，后续测试写入需使用最新值。
+      if (url.pathname === '/api/v1/auth/session') {
+        session.csrfToken = parseSchema('Session', await response.json()).csrfToken;
+      }
       await route.fulfill({ response });
     });
     return { page, requests, call, prints: () => printCalls, detail: page.locator('.order-detail') };
@@ -117,6 +121,21 @@ test('订单中心：两种角色、跨仓查询、收款和抵扣、退货、�
   await totals.getByText('成交金额 ¥510.00').waitFor();
   await totals.getByText('未收 ¥510.00').waitFor();
   await capture(page, 'orders-desktop');
+  assert.match(order.orderNo, /^XC[0-9]{6}$/);
+  const checked = page.getByRole('checkbox', { name: '选择 ' + order.orderNo });
+  await checked.check();
+  await link(page, order.orderNo).click();
+  const refreshed = page.waitForResponse(r => new URL(r.url()).searchParams.has('selectedIds'));
+  await button(detail, /刷新/).click();
+  assert.deepEqual((await (await refreshed).json()).matchingSelectedIds, [order.id]);
+  await detail.getByText('未收 ¥90.00', { exact: true }).waitFor();
+  await tab(detail, '版本记录');
+  await button(detail, '查看此版本快照').first().click();
+  await detail.getByText(/这是草稿版本/).waitFor();
+  assert.equal(await button(detail, /打印预览/).count(), 0);
+  await close();
+  assert.ok(await checked.isChecked());
+  await checked.uncheck();
   await tab(page, '商品明细');
   await totals.getByText('筛选合计 8 行').waitFor();
   await totals.getByText('成交净额 ¥510.00').waitFor();
@@ -321,6 +340,25 @@ test('订单中心：两种角色、跨仓查询、收款和抵扣、退货、�
   assert.equal(await mobile.locator('.ant-drawer-content-wrapper:visible').evaluate(el => el.clientWidth), 390);
   assert.doesNotMatch(await clerk.detail.innerText(), /未收|收款|抵扣|毛利|成本|退货记录|操作记录|编辑|作废订单/);
   await printFromDrawer(clerk, true);
+
+  // 普通预览使用新默认模板，员工从历史补打仍锁定原来的 240mm 模板。
+  const config = getDispatchConfig();
+  config.paper.widthMm = 260;
+  const replacement = parseSchema('PrintTemplate', await call('print-templates', { name: '新默认模板', config }));
+  await call('print-templates/' + replacement.id, { expectedVersion: replacement.version, isDefault: true }, 'PATCH');
+  await button(clerk.detail, /打印预览/).click();
+  await mobile.locator('.printable-sheet[style*="width: 260mm"]').first().waitFor();
+  const options = mobile.locator('select[aria-label="订单版本"] option');
+  await options.nth(1).waitFor({ state: 'attached' });
+  assert.deepEqual(await options.allTextContents(), ['当前版本', 'v2 （当前）']);
+  const historical = mobile.waitForResponse(r => r.url().includes('/print-data'));
+  await button(mobile, '预览此版本').first().click();
+  const data = parseSchema('PrintData', await (await historical).json());
+  assert.equal(data.templateVersionId, template.currentTemplateVersionId);
+  assert.equal(data.order.revisionId, order.revisionId);
+  await mobile.locator('.printable-sheet[style*="width: 240mm"]').first().waitFor();
+  await mobile.getByText(/历史记录所用模板/).waitFor();
+  assert.equal(clerk.prints(), 1);
   assert.deepEqual(clerk.requests.filter(r => /\/(ledger|balance|receipts|inventory|customers|products|warehouses|reports)(\?|\/|$)/.test(r)), []);
   assert.deepEqual(clerk.requests.filter(r => /\/(operations|returns|settlement|settlements|cash-events|users|company|print-templates)(\?|\/|$)|paymentStatus=/.test(r)), []);
   assert.deepEqual(clerk.requests.filter(r => !r.startsWith('GET ') && !r.includes('/print-jobs')), []);

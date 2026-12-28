@@ -58,14 +58,13 @@ describe('Printing Domain Logic & Live Workflow Integration Tests (Task C - 12.7
     adminCookie = loginRes.headers.get('set-cookie')?.split(';')[0] || '';
 
     // 3. Find an existing order for testing print-data and print-jobs
-    const ordersRes = await fetch(`${BASE_URL}/orders?limit=5`, {
+    const ordersRes = await fetch(`${BASE_URL}/orders?status=confirmed&limit=1`, {
       headers: { Origin: ORIGIN, Cookie: adminCookie },
     });
     assert.equal(ordersRes.status, 200);
     const ordersData = await ordersRes.json();
-    if (ordersData.items && ordersData.items.length > 0) {
-      confirmedOrderId = ordersData.items[0].id;
-    }
+    assert.equal(ordersData.items[0]?.status, 'confirmed', 'Printing tests need a confirmed order');
+    confirmedOrderId = ordersData.items[0].id;
   });
 
   test('1. Print Config Validation: margin 0 is completely legal, rejects negative or > 50', () => {

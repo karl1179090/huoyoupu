@@ -1,9 +1,10 @@
-import {bigint,integer,jsonb,numeric,pgTable,text,timestamp,uuid,varchar} from 'drizzle-orm/pg-core';
+import {bigint,integer,jsonb,numeric,pgSequence,pgTable,text,timestamp,uuid,varchar} from 'drizzle-orm/pg-core';
 // Migration 004 supplies composite/deferred foreign keys, checks, indexes, and immutable triggers.
 const count=(name:string)=>bigint(name,{mode:'number'});
 const money=(name:string)=>numeric(name,{precision:20,scale:2});
 const price=(name:string)=>numeric(name,{precision:20,scale:6});
 const time=(name:string)=>timestamp(name,{withTimezone:true});
+export const salesOrderNumberSeq=pgSequence('sales_order_number_seq');
 export const salesOrders=pgTable('sales_orders',{
  id:uuid('id').primaryKey(),
  orderNo:varchar('order_no',{length:64}).notNull(),

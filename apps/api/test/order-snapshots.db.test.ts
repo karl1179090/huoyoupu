@@ -37,10 +37,22 @@ test('确认冻结客户电话、编码和首次确认人，改客户及后续�
   const item = {productId: product.id, unitId: product.baseUnitId};
   await post('/receipts', {kind: 'opening', warehouseId, receivedAt: new Date().toISOString(),
     lines: [{...item, quantity: 10, unitCost: '3'}]});
-  const draft = parseSchema('OrderAdmin', await post('/orders', {
+  const payload = {
     customerId: first, discountAmount: '0.00', roundOffAmount: '0.00',
     lines: [{...item, clientLineId: 'item', warehouseId, quantity: 5, unitPrice: '10', allocationMode: 'auto'}]
-  }));
+  };
+  async function create(headers = writeHeaders(admin)) {
+    const res = await app.inject({method: 'POST', url: '/api/v1/orders', headers, payload});
+    assert.equal(res.statusCode, 201, res.body);
+    return parseSchema('OrderAdmin', res.json());
+  }
+  const headers = writeHeaders(admin);
+  const draft = await create(headers);
+  assert.equal(draft.orderNo, 'XC000001');
+  assert.equal(draft.isDraftRevision, true);
+  assert.equal((await create(headers)).id, draft.id);
+  const others = await Promise.all([create(), create(), create()]);
+  assert.deepEqual(others.map(o => o.orderNo).sort(), ['XC000002', 'XC000003', 'XC000004']);
   const path = '/orders/' + draft.id;
   async function read(revisionId?: string) {
     const url = '/api/v1' + path + (revisionId ? '/revisions/' + revisionId : '');
@@ -55,6 +67,11 @@ test('确认冻结客户电话、编码和首次确认人，改客户及后续�
   await pool.query("UPDATE products SET code='00023' WHERE id=$1", [product.id]);
   await pool.query("UPDATE customers SET phone='1102' WHERE id=$1", [first]);
   const confirmed = parseSchema('OrderAdmin', await post(path + '/confirm', {expectedVersion: draft.version}, 200, issuer));
+  assert.equal(confirmed.orderNo, draft.orderNo);
+  assert.equal(confirmed.isDraftRevision, false);
+  const draftPreview = await app.inject({url: '/api/v1' + path + '/print-data?revisionId=' + draft.revisionId,
+    headers: {cookie: admin.cookie}});
+  assert.equal(draftPreview.statusCode, 409);
   assert.deepEqual(snapshot(confirmed), [first, '1102', '1101', 'issuer', '00023']);
   await pool.query("UPDATE products SET code='993' WHERE id=$1", [product.id]);
   await pool.query("UPDATE customers SET phone='1103' WHERE id=$1", [first]);
@@ -84,6 +101,8 @@ test('确认冻结客户电话、编码和首次确认人，改客户及后续�
     assert.deepEqual(snapshot(history), snapshot(version));
     assert.equal(history.returnAmount, amount);
     assert.equal(history.isCurrentRevision, false);
+    assert.equal(history.isDraftRevision, version === draft);
+    assert.equal(history.orderNo, draft.orderNo);
   }
 });
 
@@ -112,7 +131,7 @@ test('008 存量订单升级后，缺失快照保持 null，不借用档案、�
     };
     await client.query("INSERT INTO business_operations(id,kind,actor_id) VALUES ($1,'confirmOrder',$2)", [operation, actor.id]);
     await client.query(`INSERT INTO sales_orders(id,order_no,status,customer_id,current_revision_id,confirmed_at,created_by)
-      VALUES ($1,'XS1','confirmed',$2,$3,now(),$4)`, [order, customer.id, revision, actor.id]);
+      VALUES ($1,'XC999999','confirmed',$2,$3,now(),$4)`, [order, customer.id, revision, actor.id]);
     await client.query(`INSERT INTO order_revisions(id,order_id,revision_no,customer_id,customer_snapshot,address_snapshot,
       subtotal_amount,discount_amount,round_off_amount,total_amount,cost_amount,gross_profit,change_reason,created_by,operation_id)
       VALUES ($1,$2,1,$3,$4,$4,10,0,0,10,0,10,'确认销售',$5,$6)`, [revision, order, customer.id, address, actor.id, operation]);
@@ -125,6 +144,8 @@ test('008 存量订单升级后，缺失快照保持 null，不借用档案、�
   assert.equal((await migrate(pool))[0], '009_order_snapshots.sql');
   assert.deepEqual(await migrate(pool), []);
   const legacy = await getOrder(pool, order);
+  assert.equal(legacy.orderNo, 'XC999999');
+  assert.equal((await pool.query("SELECT nextval('sales_order_number_seq') AS serial")).rows[0].serial, '1000000');
   assert.equal(legacy.customerPhone, null);
   assert.equal(legacy.issuerName, null);
   assert.equal(legacy.lines[0]!.productCode, null);

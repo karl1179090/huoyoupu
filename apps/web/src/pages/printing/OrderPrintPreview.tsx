@@ -134,7 +134,7 @@ function Preview({orderIds, initialRevisionId, initialTemplateVersionId, onBack,
     if (isAdmin) listAllPrintTemplates().then(list => { if (current) setTemplates(list); }).catch(warn);
     setRevisions([]);
     if (singleId) listAllOrderRevisions(singleId).then(list => {
-      if (current) setRevisions(list);
+      if (current) setRevisions(list.filter(r => !r.isDraftRevision));
     }).catch(warn);
     return () => { current = false; };
   }, [singleId, isAdmin, catalogKey]);
@@ -142,7 +142,12 @@ function Preview({orderIds, initialRevisionId, initialTemplateVersionId, onBack,
   useEffect(() => {
     let current = true;
     loadPreview(selection.ids, selection.revisionId, selection.templateVersionId)
-      .then(data => { if (current) setItems(data); })
+      .then(data => {
+        if (!current) return;
+        if (data.some(item => item.order.isDraftRevision || item.order.status !== 'confirmed')) {
+          setError('仅可打印已确认订单的非草稿版本');
+        } else setItems(data);
+      })
       .catch(err => { if (current) setError(err.message || '加载预览失败，请重试'); })
       .finally(() => { if (current) setLoading(false); });
     return () => { current = false; };
@@ -264,7 +269,7 @@ function Preview({orderIds, initialRevisionId, initialTemplateVersionId, onBack,
             {versions.filter(v => v.templateId === templateId).map(v => <option key={v.id} value={v.id}>v{v.versionNo}</option>)}
           </select>
         </div>
-      </> : <span>默认打印模板 {first && 'v' + first.templateVersionNo}</span>}
+      </> : <span>{selection.templateVersionId ? '历史记录所用模板' : '默认打印模板'} {first && 'v' + first.templateVersionNo}</span>}
       {scale < 1 && <Button size="small" onClick={() => setFit(!fit)}>{fit ? '原始大小' : '适应宽度'}</Button>}
       {!batch && orderIds.length > 1 && <Button disabled={sending} onClick={() => select({ids: orderIds})}>返回批量预览</Button>}
     </div>
@@ -293,7 +298,7 @@ function Preview({orderIds, initialRevisionId, initialTemplateVersionId, onBack,
       <PrintHistory orderId={historyId} refreshKey={historyKey}
         onChanged={() => { changed(); select({...selection}); }}
         onPreview={job => {
-          select({ids: [job.orderId], revisionId: job.orderRevisionId, templateVersionId: isAdmin ? job.templateVersionId : undefined});
+          select({ids: [job.orderId], revisionId: job.orderRevisionId, templateVersionId: job.templateVersionId});
           root.current?.scrollIntoView({block: 'start'});
         }} />
     </div>

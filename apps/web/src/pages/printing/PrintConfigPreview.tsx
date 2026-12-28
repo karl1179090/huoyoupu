@@ -16,7 +16,7 @@ const example: Omit<PrintData, 'config'> = {
   templateVersionId: 'example', templateVersionNo: 1, isCurrentOrderRevision: true,
   company: {name: '东街商行', version: 1, phone: '020-****0000', address: '示例街八号'},
   order: {
-    id: 'sample', orderNo: 'XS1228008', status: 'confirmed', version: 1,
+    id: 'sample', orderNo: 'XC000008', status: 'confirmed', version: 1,
     revisionId: 'sample', revisionNo: 1, customerId: 'store', customerPhone: '138****0000',
     deliverySnapshot: {customerName: '春和便利店', phone: '137****1234', address: '示例街三号', contactName: '小方'},
     confirmedAt: date, createdAt: date, updatedAt: date, deliveryStatus: 'not_delivered',

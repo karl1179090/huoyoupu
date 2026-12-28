@@ -2,7 +2,7 @@ import type {SchemaValue} from '@huoyoupu/contracts';
 export {listOrders, listOrderLines} from './order-search.js';
 import {roundHalfUp} from '@huoyoupu/money';
 import type {HistoricalPriceLookup} from '../catalog/service.js';
-import {cents,fail,getOrder,timestamp,type Sql} from './model.js';
+import {cents,fail,getOrder,isDraftOperation,timestamp,type Sql} from './model.js';
 
 function cursor(value:string|undefined,scope:string):string|undefined{
  if(!value)return;try{const parsed:unknown=JSON.parse(Buffer.from(value,'base64url').toString());if(!Array.isArray(parsed)||parsed.length!==2||parsed[0]!==scope||typeof parsed[1]!=='string'||!/^[0-9a-f-]{36}$/i.test(parsed[1]))throw new Error();return parsed[1];}catch{return fail('INVALID_REQUEST','分页游标无效或条件已变化',400);}
@@ -10,8 +10,8 @@ function cursor(value:string|undefined,scope:string):string|undefined{
 const encode=(scope:string,id:string)=>Buffer.from(JSON.stringify([scope,id])).toString('base64url');
 export async function listRevisions(sql:Sql,id:string,options:{cursor?:string;limit?:number}={}):Promise<SchemaValue<'OrderRevisionPage'>>{
  const order=await getOrder(sql,id);const limit=options.limit??50;const scope=`revisions:${id}`;const after=cursor(options.cursor,scope);
- const result=await sql.query('SELECT * FROM order_revisions WHERE order_id=$1 AND ($2::uuid IS NULL OR id>$2) ORDER BY id LIMIT $3',[id,after??null,limit+1]);
- const items=result.rows.slice(0,limit).map(row=>({revisionId:row.id as string,revisionNo:Number(row.revision_no),createdAt:timestamp(row.created_at),changeReason:row.change_reason as string,createdBy:row.created_by as string,isCurrent:row.id===order.revisionId}));
+ const result=await sql.query('SELECT r.*, op.kind AS operation_kind FROM order_revisions r JOIN business_operations op ON op.id=r.operation_id WHERE r.order_id=$1 AND ($2::uuid IS NULL OR r.id>$2) ORDER BY r.id LIMIT $3',[id,after??null,limit+1]);
+ const items=result.rows.slice(0,limit).map(row=>({revisionId:row.id as string,revisionNo:Number(row.revision_no),createdAt:timestamp(row.created_at),changeReason:row.change_reason as string,createdBy:row.created_by as string,isDraftRevision:isDraftOperation(row.operation_kind),isCurrent:row.id===order.revisionId}));
  return{items,nextCursor:result.rows.length>limit?encode(scope,items.at(-1)!.revisionId):null,asOf:new Date().toISOString()};
 }
 export const historicalPrice:HistoricalPriceLookup=async(sql,customerId,productId,unitId)=>{

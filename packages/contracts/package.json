@@ -4,6 +4,11 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./print-layout": {
+      "types": "./dist/print-layout.d.ts",
+      "development": "./src/print-layout.ts",
+      "default": "./dist/print-layout.js"
+    },
     ".": {
       "types": "./dist/index.d.ts",
       "development": "./src/index.ts",

@@ -1975,6 +1975,8 @@ export interface components {
             customerPhone?: string | null;
             issuerName?: string | null;
             printSummary?: components["schemas"]["PrintSummary"];
+            /** @description 该版本是否由创建或修改草稿产生，与订单当前状态无关 */
+            isDraftRevision?: boolean;
         };
         OrderAdmin: {
             id: components["schemas"]["Id"];
@@ -2008,6 +2010,8 @@ export interface components {
             customerPhone?: string | null;
             issuerName?: string | null;
             printSummary?: components["schemas"]["PrintSummary"];
+            /** @description 该版本是否由创建或修改草稿产生，与订单当前状态无关 */
+            isDraftRevision?: boolean;
         };
         OrderRead: components["schemas"]["OrderAdmin"] | components["schemas"]["OrderPublic"];
         OrderQuoteInput: components["schemas"]["OrderDraftInput"] | {
@@ -2131,6 +2135,8 @@ export interface components {
             changeReason: string;
             createdBy: components["schemas"]["Id"];
             isCurrent: boolean;
+            /** @description 该版本是否由创建或修改草稿产生，与订单当前状态无关 */
+            isDraftRevision?: boolean;
         };
         BarcodeUpdate: {
             expectedVersion: components["schemas"]["Version"];
@@ -2457,6 +2463,7 @@ export interface components {
             limit?: number;
             total?: components["schemas"]["Quantity"];
             totals?: components["schemas"]["OrderTotalsAdmin"] | components["schemas"]["OrderTotalsPublic"];
+            matchingSelectedIds?: components["schemas"]["Id"][];
         };
         OrderRevisionPage: {
             items: components["schemas"]["OrderRevisionSummary"][];
@@ -2523,6 +2530,7 @@ export interface components {
             limit?: number;
             total?: components["schemas"]["Quantity"];
             totals?: components["schemas"]["OrderTotalsAdmin"];
+            matchingSelectedIds?: components["schemas"]["Id"][];
         };
         OrderPagePublic: {
             items: components["schemas"]["OrderSummaryPublic"][];
@@ -2532,6 +2540,7 @@ export interface components {
             limit?: number;
             total?: components["schemas"]["Quantity"];
             totals?: components["schemas"]["OrderTotalsPublic"];
+            matchingSelectedIds?: components["schemas"]["Id"][];
         };
         CustomerBalanceRow: {
             customerId: components["schemas"]["Id"];
@@ -4155,6 +4164,8 @@ export interface operations {
                 printStatus?: "printed" | "unprinted" | "reprint_required";
                 /** @description 仅管理员可用，排除草稿和作废单。 */
                 paymentStatus?: "unpaid" | "partial" | "settled";
+                /** @description 逗号分隔的已选订单 ID，用于跨页复核勾选，不改变分页和合计 */
+                selectedIds?: string;
             };
             header?: never;
             path?: never;

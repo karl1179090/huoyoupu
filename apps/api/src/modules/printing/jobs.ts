@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import type {PoolClient} from 'pg';
 import {parseSchema,projectOrderResponse,type SchemaValue} from '@huoyoupu/contracts';
-import {getOrder, lockOrder} from '../sales/model.js';
+import {getOrder, isDraftOperation, lockOrder} from '../sales/model.js';
 import {jobFromRow, type PrintJobRow} from './recovery.js';
 import {printSummary} from './state.js';
 import type {Actor,OperationContext} from '../../lib/security.js';
@@ -11,6 +11,7 @@ import {getCompany,getTemplateVersion,pageOffset,pageCursor} from './templates.j
 type Sql=Pick<PoolClient,'query'>;
 export async function printData(sql:Sql,orderId:string,query:{revisionId?:string;templateVersionId?:string}={}):Promise<SchemaValue<'PrintData'>>{
  const order=await getOrder(sql,orderId,query.revisionId);
+ if(order.isDraftRevision)throw new AppError('ORDER_STATE_CONFLICT',409,'草稿版本不能打印');
  let versionId=query.templateVersionId;
  if(!versionId){const row=(await sql.query('SELECT t.default_version_id FROM company_profiles c JOIN print_templates t ON t.id=c.default_template_id WHERE c.id=1 AND t.active')).rows[0];if(!row)throw new AppError('PRINT_LAYOUT_INVALID',422,'请先选择默认打印模板或明确模板版本');versionId=String(row.default_version_id);}
  const template=await getTemplateVersion(sql,versionId);
@@ -54,7 +55,7 @@ export async function createPrintJob(context: OperationContext, orderId: string,
       SELECT op.kind FROM order_revisions r JOIN business_operations op ON op.id=r.operation_id
       WHERE r.id=$1 AND r.order_id=$2`, [input.orderRevisionId, orderId]);
     if (!rows[0]) throw new AppError('NOT_FOUND', 404, '订单版本不属于该订单');
-    if (['createOrderDraft', 'updateOrderDraft'].includes(rows[0].kind)) {
+    if (isDraftOperation(rows[0].kind)) {
       throw new AppError('ORDER_STATE_CONFLICT', 409, `订单 ${order.order_no} 的草稿版本不能打印`, details);
     }
   }

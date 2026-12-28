@@ -54,7 +54,7 @@ function inRequestOrder<T extends OrderRef>(ids: string[], rows: T[]): T[] {
   return ordered;
 }
 
-type PreviewRow = Omit<Order, 'printSummary' | 'isCurrentRevision' | 'confirmedAt' | 'deliveredAt' | 'createdAt' | 'updatedAt'>
+type PreviewRow = Omit<Order, 'printSummary' | 'isCurrentRevision' | 'isDraftRevision' | 'confirmedAt' | 'deliveredAt' | 'createdAt' | 'updatedAt'>
   & Parameters<typeof printSummaryFromRow>[0]
   & {confirmedAt: Date | null; deliveredAt: Date | null; createdAt: Date; updatedAt: Date};
 
@@ -90,7 +90,7 @@ export async function previewPrintBatch(
   const items = inRequestOrder(ids, rows).map(row => ({
     // Snapshots include internal fields. Enforce the same public allowlist for both roles.
     order: projectOrderResponse('employee', 'detail', {
-      ...row, isCurrentRevision: true, printSummary: printSummaryFromRow(row),
+      ...row, isCurrentRevision: true, isDraftRevision: false, printSummary: printSummaryFromRow(row),
       confirmedAt: row.confirmedAt?.toISOString() ?? null, deliveredAt: row.deliveredAt?.toISOString() ?? null,
       createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString(),
     }),

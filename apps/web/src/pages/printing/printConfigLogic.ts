@@ -1,3 +1,4 @@
+import {exceedsPrintDimension} from '@huoyoupu/contracts/print-layout';
 import type { PrintConfig } from '../../api/types.js';
 
 export type PrintPaper = PrintConfig['paper'];
@@ -124,19 +125,6 @@ export function getTotalColumnsWidthMm(columns: PrintColumn[]): number {
   return Number(columns.reduce((acc, col) => acc + (col.widthMm || 0), 0).toFixed(10));
 }
 
-// Match the API's decimal comparison, including values entered in scientific notation.
-function exceeds(limit: number, parts: number[]): boolean {
-  if (![limit, ...parts].every(Number.isFinite)) return false;
-  const values = [limit, ...parts].map(value => {
-    const [mantissa, exponent = '0'] = String(value).split('e');
-    const [whole, fraction = ''] = mantissa!.split('.');
-    return {digits: BigInt(whole! + fraction), places: fraction.length - Number(exponent)};
-  });
-  const scale = Math.max(...values.map(value => value.places));
-  const [available, ...used] = values.map(({digits, places}) => digits * 10n ** BigInt(scale - places));
-  return used.reduce((sum, value) => sum + value, 0n) > available!;
-}
-
 export interface ValidationResult {
   valid: boolean;
   errors: string[];
@@ -169,7 +157,7 @@ export function validatePrintConfig(config: PrintConfig): ValidationResult {
   }
   if (!within(minRowHeightMm, 3, 50)) errors.push('最小行高 (minRowHeightMm) 必须在 3 到 50 mm 之间');
   if (fontSizePt !== undefined && !within(fontSizePt, 6, 36)) errors.push('字号必须在 6 到 36 pt 之间');
-  if (exceeds(heightMm, [top, bottom, minRowHeightMm])) errors.push('扣除上下边距后可打印高度不足最小行高');
+  if (exceedsPrintDimension(heightMm, [top, bottom, minRowHeightMm])) errors.push('扣除上下边距后可打印高度不足最小行高');
 
   if (!Array.isArray(headerFields) || headerFields.some(key => !ALLOWED_HEADER_FIELDS.some(f => f.field === key))) {
     errors.push('含不支持的表头字段');
@@ -196,7 +184,7 @@ export function validatePrintConfig(config: PrintConfig): ValidationResult {
 
   // Show the actual overhang while still preventing a save.
   const canPreview = errors.length === 0;
-  if (exceeds(widthMm, [left, right, ...columns.map(column => column.widthMm)])) {
+  if (exceedsPrintDimension(widthMm, [left, right, ...columns.map(column => column.widthMm)])) {
     errors.push('列宽总和 ' + getTotalColumnsWidthMm(columns) + ' mm 超出可打印宽度 ' + getPrintableWidthMm(paper) + ' mm');
   }
   return { valid: errors.length === 0, errors, canPreview };

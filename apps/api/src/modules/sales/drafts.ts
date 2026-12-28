@@ -8,7 +8,9 @@ export async function createDraft(context:OperationContext,input:SchemaValue<'Or
  const header=await headerFor(context.client,input);const lines=await prepareLines(context.client,input.lines);
  calculate(lines,header.discountAmount,header.roundOffAmount);
  const id=randomUUID();const revisionId=randomUUID();
- await context.client.query('INSERT INTO sales_orders(id,order_no,status,customer_id,current_revision_id,created_by) VALUES($1,$2,\'draft\',$3,$4,$5)',[id,`XS${id.replaceAll('-','').toUpperCase()}`,header.customerId,revisionId,context.actor.id]);
+ const {rows}=await context.client.query<{serial:string}>("SELECT nextval('sales_order_number_seq')::text AS serial");
+ const orderNo='XC'+rows[0]!.serial.padStart(6,'0');
+ await context.client.query('INSERT INTO sales_orders(id,order_no,status,customer_id,current_revision_id,created_by) VALUES($1,$2,\'draft\',$3,$4,$5)',[id,orderNo,header.customerId,revisionId,context.actor.id]);
  await persistRevision(context,id,1,header,lines,'创建草稿',revisionId);
  return getOrder(context.client,id);
 }

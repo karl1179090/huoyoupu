@@ -3140,6 +3140,20 @@
               ]
             },
             "description": "仅管理员可用，排除草稿和作废单。"
+          },
+          {
+            "name": "selectedIds",
+            "in": "query",
+            "required": false,
+            "description": "逗号分隔的已选订单 ID，用于跨页复核勾选，不改变分页和合计",
+            "schema": {
+              "type": "string",
+              "maxLength": 7399,
+              "pattern": "^[a-fA-F0-9]{8}-(?:[a-fA-F0-9]{4}-){3}[a-fA-F0-9]{12}(?:,[a-fA-F0-9]{8}-(?:[a-fA-F0-9]{4}-){3}[a-fA-F0-9]{12}){0,199}$",
+              "examples": [
+                "00000000-0000-4000-8000-000000000001,00000000-0000-4000-8000-000000000002"
+              ]
+            }
           }
         ],
         "responses": {
@@ -10858,6 +10872,10 @@
           },
           "printSummary": {
             "$ref": "#/components/schemas/PrintSummary"
+          },
+          "isDraftRevision": {
+            "type": "boolean",
+            "description": "该版本是否由创建或修改草稿产生，与订单当前状态无关"
           }
         },
         "required": [
@@ -11027,6 +11045,10 @@
           },
           "printSummary": {
             "$ref": "#/components/schemas/PrintSummary"
+          },
+          "isDraftRevision": {
+            "type": "boolean",
+            "description": "该版本是否由创建或修改草稿产生，与订单当前状态无关"
           }
         },
         "required": [
@@ -11621,6 +11643,10 @@
           },
           "isCurrent": {
             "type": "boolean"
+          },
+          "isDraftRevision": {
+            "type": "boolean",
+            "description": "该版本是否由创建或修改草稿产生，与订单当前状态无关"
           }
         },
         "required": [
@@ -13384,6 +13410,13 @@
                 "$ref": "#/components/schemas/OrderTotalsPublic"
               }
             ]
+          },
+          "matchingSelectedIds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "maxItems": 200
           }
         },
         "required": [
@@ -13778,6 +13811,13 @@
           },
           "totals": {
             "$ref": "#/components/schemas/OrderTotalsAdmin"
+          },
+          "matchingSelectedIds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "maxItems": 200
           }
         },
         "required": [
@@ -13824,6 +13864,13 @@
           },
           "totals": {
             "$ref": "#/components/schemas/OrderTotalsPublic"
+          },
+          "matchingSelectedIds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "maxItems": 200
           }
         },
         "required": [
