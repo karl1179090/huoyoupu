@@ -91,6 +91,9 @@ test('independent HTTP acceptance of catalog contracts, authorization, transacti
       const employeeResponse = await app.inject({method: 'POST', url: '/api/v1/users', headers: writeHeaders(admin), payload: {loginName: 'catalog-reader', password, role: 'employee'}});
       assert.equal(employeeResponse.statusCode, 201);
       const employee = await fixture.login('catalog-reader');
+      const denied = await app.inject({ url: '/api/v1/products/' + product.id, headers: { cookie: employee.cookie } });
+      assert.equal(denied.statusCode, 403);
+      assert.ok(!/defaultReceiptCost|wholesalePrice|keyAccountPrice/.test(denied.body));
       const forbidden = await app.inject({method: 'PATCH', url: `/api/v1/products/${product.id}`, headers: writeHeaders(employee), payload: {expectedVersion: product.version, active: false}});
       assert.equal(forbidden.statusCode, 403);
       assert.ok(!/cost|profit|password_hash|token_hash/i.test(forbidden.body));
@@ -101,4 +104,53 @@ test('independent HTTP acceptance of catalog contracts, authorization, transacti
       assert.ok(!JSON.stringify(events.rows).includes(password));
     });
   } finally {await fixture.cleanup();}
+});
+
+test('source packaging is evidence only until exact-version approval and cannot replace a historical unit', async () => {
+  const f = await apiFixture();
+  try {
+    const admin = await f.login();
+    const post = async (url: string, payload: object, status = 201, key = randomUUID()) => {
+      const r = await f.app.inject({ method: 'POST', url, headers: writeHeaders(admin, key), payload });
+      assert.equal(r.statusCode, status, r.body);
+      return r.json();
+    };
+    const product = parseSchema('Product', await post('/api/v1/products', {
+      code: 'PACK', name: '核对包装', specification: '1*50', baseUnit: { name: '瓶' },
+      units: [{ name: '件', multiplierBase: 50 }, { name: '历史件', multiplierBase: 60 }],
+    }));
+    const current = product.units.find(u => u.name === '件')!;
+    const old = product.units.find(u => u.name === '历史件')!;
+    const path = '/api/v1/products/' + product.id + '/packaging-candidates';
+    const evidence = { source: '样例旧表', unitName: '件', affectedRows: ['S1/4', 'S2/9'], expectedVersion: product.version };
+    const candidate = parseSchema('PackagingCandidate', await post(path, { ...evidence, specification: '1*60' }));
+    assert.equal(candidate.status, 'pending');
+    assert.equal(candidate.suggestedMultiplier, 60);
+    assert.equal(candidate.unitId, null);
+    const ambiguous = parseSchema('PackagingCandidate', await post(path, { ...evidence, specification: '1*6*10' }));
+    assert.equal(ambiguous.suggestedMultiplier, null);
+    const approval = { unitId: old.id, unitVersion: old.version, multiplierBase: 60, expectedVersion: candidate.version };
+    const url = path + '/' + candidate.id + '/approve';
+    await post(url, { ...approval, unitId: current.id }, 409);
+    await post(url, { ...approval, unitVersion: 2 }, 409);
+    const key = randomUUID();
+    const approved = parseSchema('PackagingCandidate', await post(url, approval, 200, key));
+    assert.equal(approved.status, 'approved');
+    assert.equal(approved.unitId, old.id);
+    assert.deepEqual(await post(url, approval, 200, key), approved);
+    await post(url, { ...approval, unitId: current.id, multiplierBase: 50, expectedVersion: approved.version }, 409);
+    const update = await f.app.inject({ method: 'PATCH', url: '/api/v1/products/' + product.id + '/units/' + old.id,
+      headers: writeHeaders(admin), payload: { expectedVersion: old.version, multiplierBase: 50 } });
+    assert.equal(update.statusCode, 422);
+    const changed = await f.app.inject({ method: 'PATCH', url: '/api/v1/products/' + product.id, headers: writeHeaders(admin),
+      payload: { expectedVersion: product.version, specification: '1*48' } });
+    assert.equal(changed.statusCode, 200);
+    await post(path + '/' + ambiguous.id + '/approve', approval, 409);
+    const list = await f.app.inject({ url: path, headers: { cookie: admin.cookie } });
+    assert.equal(list.statusCode, 200, list.body);
+    const rows = parseSchema('PackagingCandidates', list.json());
+    assert.ok(rows.every(row => row.status === 'stale'));
+    assert.deepEqual(rows.find(row => row.id === candidate.id)?.affectedRows, evidence.affectedRows);
+    assert.equal(rows.find(row => row.id === candidate.id)?.multiplierBase, 60);
+  } finally { await f.cleanup(); }
 });

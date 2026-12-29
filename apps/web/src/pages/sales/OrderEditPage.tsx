@@ -18,6 +18,11 @@ import {
   applyQuoteError,
   resetQuoteState,
   getAddressPayload,
+  getLineMultiplier,
+  validateQuantityInput,
+  applyPriceQuoteToLine,
+  trimTrailingZerosPrice,
+  QUOTE_SOURCE_LABELS,
 } from './components/batchPickerLogic.js';
 import * as api from '../../api/client.js';
 import { CustomerPickerModal } from './components/CustomerPickerModal.js';
@@ -274,6 +279,14 @@ export function OrderEditPage({
           const effectiveQty = l.quantity !== null && l.quantity !== undefined ? l.quantity : l.quantityBase;
           const isReadOnly = Boolean(l.readOnly || l.kind === 'return_history');
 
+          const pSource =
+            l.priceOrigin === 'gift'
+              ? '手工赠品'
+              : l.priceOrigin === 'manual'
+                ? '原单手工价'
+                : l.priceOrigin === 'import'
+                  ? '外部导入价'
+                  : '原单自动报价';
           mapped.push({
             clientLineId: 'existing-' + l.id,
             originalLineId: l.id,
@@ -284,8 +297,13 @@ export function OrderEditPage({
             unitId: l.unitId,
             quantity: effectiveQty,
             quantityRaw: String(effectiveQty),
+            quantityBase: l.quantityBase,
             unitPrice: l.unitPrice,
-            priceEdited: false,
+            priceEdited: l.priceOrigin === 'manual' || l.priceOrigin === 'gift',
+            pricePatched: false,
+            priceOrigin: l.priceOrigin,
+            priceVersion: l.priceVersion,
+            priceSource: pSource,
             allocationMode: 'auto',
             batchSelections: [],
             remark: l.remark,
@@ -342,13 +360,25 @@ export function OrderEditPage({
       setQuoteState(prev => resetQuoteState(prev));
       return;
     }
-    const hasErrors = lines.some(l => !l.isRemoved && (
-      l.quantityError ||
-      l.quantity <= 0 ||
-      (l.batchSelectionErrors && Object.keys(l.batchSelectionErrors).length > 0)
-    ));
+    const anyPricing = lines.some(l => !l.isRemoved && !l.readOnly && Boolean(l.pricing));
+    if (anyPricing) {
+      setQuoteState(prev => resetQuoteState(prev, '正在等待单行重新询价完成...'));
+      return;
+    }
+    const hasErrors = lines.some(l => {
+      if (l.isRemoved || l.readOnly) return false;
+      const mult = getLineMultiplier(l);
+      const qCheck = validateQuantityInput(l.quantityRaw, mult);
+      return Boolean(
+        l.quantityError ||
+        qCheck.quantityError ||
+        qCheck.quantityBase <= 0 ||
+        l.priceConflict ||
+        (l.batchSelectionErrors && Object.keys(l.batchSelectionErrors).length > 0)
+      );
+    });
     if (hasErrors) {
-      setQuoteState(prev => resetQuoteState(prev, '存在数量不合法或批次分配有误的明细，请先修正正整数数量'));
+      setQuoteState(prev => resetQuoteState(prev, '存在数量不合法、批次分配有误或待核对价格的明细，请先修正'));
       return;
     }
 
@@ -400,11 +430,93 @@ export function OrderEditPage({
   };
 
   const activeLines = lines.filter(l => !l.isRemoved);
-  const hasLineErrors = activeLines.some(l =>
-    l.quantityError ||
-    l.quantity <= 0 ||
-    (l.batchSelectionErrors && Object.keys(l.batchSelectionErrors).length > 0)
-  );
+  const hasLineErrors = activeLines.some(l => {
+    if (l.readOnly) return false;
+    const mult = getLineMultiplier(l);
+    const qCheck = validateQuantityInput(l.quantityRaw, mult);
+    return Boolean(
+      l.quantityError ||
+      qCheck.quantityError ||
+      qCheck.quantityBase <= 0 ||
+      l.priceConflict ||
+      (l.batchSelectionErrors && Object.keys(l.batchSelectionErrors).length > 0)
+    );
+  });
+
+  const repriceSeqRef = useRef<{ customerSeq: number; byLine: Record<string, number> }>({
+    customerSeq: 0,
+    byLine: {},
+  });
+
+  const repriceEditLine = async (
+    targetLine: EditableOrderLine,
+    customerId: string,
+    expectedCustomerSeq = repriceSeqRef.current.customerSeq
+  ) => {
+    const lineKey = targetLine.clientLineId;
+    const seq = (repriceSeqRef.current.byLine[lineKey] ?? 0) + 1;
+    repriceSeqRef.current.byLine[lineKey] = seq;
+    setLines(prev => prev.map(cur => (cur.clientLineId === lineKey ? { ...cur, pricing: true } : cur)));
+    try {
+      const q = await api.getCustomerPriceQuote(customerId, { productId: targetLine.productId, unitId: targetLine.unitId });
+      if (repriceSeqRef.current.customerSeq !== expectedCustomerSeq || repriceSeqRef.current.byLine[lineKey] !== seq) {
+        return;
+      }
+      setLines(prev =>
+        prev.map(cur => {
+          if (cur.clientLineId !== lineKey) return cur;
+          const next = applyPriceQuoteToLine(cur, q, targetLine.unitId);
+          return {
+            ...next,
+            pricing: false,
+            ...(cur.priceEdited
+              ? {}
+              : {
+                  pricePatched: q.status === 'quoted' ? true : cur.pricePatched,
+                }),
+          };
+        })
+      );
+    } catch (e) {
+      if (repriceSeqRef.current.customerSeq !== expectedCustomerSeq || repriceSeqRef.current.byLine[lineKey] !== seq) {
+        return;
+      }
+      setLines(prev => prev.map(cur => {
+        if (cur.clientLineId !== lineKey) return cur;
+        if (cur.priceEdited) {
+          return {
+            ...cur,
+            pricing: false,
+            priceConflict: {
+              message: '切换单位或客户后自动询价失败，请核对是否保留原单价或手填',
+              quote: {
+                unitPrice: '',
+                source: 'manual',
+                sourceOrderId: null,
+                sourceRevisionId: null,
+                sourceLineId: null,
+                sourceConfirmedAt: null,
+                sourceNetAmount: null,
+                sourceDate: null,
+                sourcePrecision: null,
+                sourceOrderNo: null,
+                status: 'manual_required',
+                priceVersion: '0'.repeat(64),
+                recent: [],
+                candidates: [],
+              },
+            },
+          };
+        }
+        return { ...cur, pricing: false, unitPrice: '', priceSource: '询价失败，请手填单价' };
+      }));
+      setSubmitError(
+        `商品【${targetLine.productName}】重新询价失败：${e instanceof Error ? e.message : '请核对手工单价'}`
+      );
+    }
+  };
+
+  const anyLinePricing = activeLines.some(l => !l.readOnly && Boolean(l.pricing));
 
   const handleConfirmRevision = async () => {
     if (!order || submitting) return;
@@ -412,8 +524,8 @@ export function OrderEditPage({
       setSubmitError('改单必须填写变更原因说明');
       return;
     }
-    if (hasLineErrors) {
-      setSubmitError('存在数量不合法的商品明细，请输入正整数');
+    if (hasLineErrors || anyLinePricing) {
+      setSubmitError(anyLinePricing ? '存在正在询价的明细，请等待询价完成后再提交' : '存在数量不合法、价格未核对或批次有误的明细，请先修正');
       return;
     }
     if (moneyInputError) {
@@ -443,9 +555,41 @@ export function OrderEditPage({
       setPending(undefined);
       if (err.status === 409) {
         if (err.code === 'VERSION_CONFLICT') {
-          setSubmitError('订单已被其他操作员更新（版本冲突），已自动刷新最新版本并重置意图与报价，请确认后重新提交');
-          resetIntentKey();
-          void initialize();
+          const isPriceConflict =
+            err.message.includes('自动报价已变化') ||
+            (Array.isArray((err.details as { fieldErrors?: unknown[] } | undefined)?.fieldErrors) &&
+              (err.details as { fieldErrors: { code?: string }[] }).fieldErrors.some(fe => fe.code === 'PRICE_CHANGED'));
+          if (isPriceConflict) {
+            const cid = selectedCustomer?.id || order.customerId;
+            const related = (err.details as { relatedIds?: string[] } | undefined)?.relatedIds;
+            await Promise.all(
+              activeLines
+                .filter(l => !l.readOnly && (!related?.length || related.includes(l.productId) || related.includes(l.unitId)))
+                .map(async l => {
+                  try {
+                    const q = await api.getCustomerPriceQuote(cid, { productId: l.productId, unitId: l.unitId });
+                    setLines(prev => prev.map(cur => cur.clientLineId !== l.clientLineId ? cur : {
+                      ...cur,
+                      priceQuote: q,
+                      priceConflict: {
+                        message: q.status === 'quoted'
+                          ? `自动报价已变化（新报价 ¥${trimTrailingZerosPrice(q.unitPrice)} · ${QUOTE_SOURCE_LABELS[q.source]}）`
+                          : '自动报价已变更，请手动核实价格',
+                        quote: q,
+                      },
+                    }));
+                  } catch {
+                    // ignore
+                  }
+                })
+            );
+            setSubmitError('存在自动报价已变化的明细，请逐行选择「保留手工价」或「使用新报价」后重新提交');
+            resetIntentKey();
+          } else {
+            setSubmitError('订单已被其他操作员更新（版本冲突），已自动刷新最新版本并重置意图与报价，请确认后重新提交');
+            resetIntentKey();
+            void initialize();
+          }
         } else {
           setSubmitError(`提交冲突 (${err.code}): ${err.message}`);
         }
@@ -619,6 +763,7 @@ export function OrderEditPage({
                 readOnly={line.readOnly}
               onChange={updated => {
                 resetIntentKey();
+                const unitChanged = updated.unitId !== line.unitId;
                 setLines(prev => prev.map(l => (l.clientLineId === line.clientLineId ? {
                   ...updated,
                   originalLineId: line.originalLineId,
@@ -631,6 +776,9 @@ export function OrderEditPage({
                   initialRemark: l.initialRemark,
                   initialAllocationMode: l.initialAllocationMode,
                 } : l)));
+                if (unitChanged) {
+                  void repriceEditLine(updated, selectedCustomer?.id || order.customerId);
+                }
               }}
               onRemove={() => {
                 resetIntentKey();
@@ -760,11 +908,11 @@ export function OrderEditPage({
             <button
               type="button"
               onClick={handleConfirmRevision}
-              disabled={submitting || activeLines.length === 0 || hasLineErrors || Boolean(moneyInputError) || !quote || quoteLoading || quoteDirty}
+              disabled={submitting || activeLines.length === 0 || hasLineErrors || anyLinePricing || Boolean(moneyInputError) || !quote || quoteLoading || quoteDirty}
               className="btn btn-primary"
             >
               <CheckIcon size={16} />
-              <span>{submitting ? '正在提交更正...' : pending ? '重试原请求' : '确认更正并重新记账 (v' + (order.revisionNo + 1) + ')'}</span>
+              <span>{submitting ? '正在提交更正...' : anyLinePricing ? '正在重新询价...' : pending ? '重试原请求' : '确认更正并重新记账 (v' + (order.revisionNo + 1) + ')'}</span>
             </button>
           </div>
         </div>
@@ -794,9 +942,18 @@ export function OrderEditPage({
         selectedAddressId={selectedAddress?.id || undefined}
         onConfirm={({ customer, address, deliverySnapshot: snap }) => {
           resetIntentKey();
+          const customerChanged = selectedCustomer?.id !== customer.id;
           setSelectedCustomer(customer);
           setSelectedAddress(address || null);
           setDeliverySnapshot(snap);
+          if (customerChanged) {
+            const custSeq = ++repriceSeqRef.current.customerSeq;
+            for (const line of activeLines) {
+              if (!line.readOnly) {
+                void repriceEditLine(line, customer.id, custSeq);
+              }
+            }
+          }
         }}
       />
     </div>

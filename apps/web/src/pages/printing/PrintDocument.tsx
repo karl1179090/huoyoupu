@@ -1,5 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { sumPackageQuantities } from '@huoyoupu/money';
 import type { PrintData, PrintConfig } from '../../api/types.js';
 import { formatShanghaiDate, formatShanghaiInstant } from '../reports/reportHelpers.js';
 import { getPageSizeRule, getPaperDimensions, getTotalColumnsWidthMm } from './printConfigLogic.js';
@@ -69,9 +70,9 @@ function PaperHeader({ order, config, company }: PrintData) {
   </>;
 }
 
-function Totals({ order, config }: PrintData) {
+function Totals({ order, config, quantityTotal }: PrintData) {
   const { columns } = config;
-  const quantity = order.lines.reduce((sum, line) => sum + BigInt(line.quantity ?? line.quantityBase), 0n).toString();
+  const quantity = quantityTotal ?? sumPackageQuantities(order.lines.map(line => line.quantity ?? line.quantityBase));
   const qty = columns.findIndex(column => column.field === 'quantity');
   const amount = columns.findIndex(column => column.field === 'netAmount');
   const span = Math.min(qty, amount);

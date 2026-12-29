@@ -49,7 +49,7 @@ export interface InventoryAllocation extends StockKey {
 }
 
 /** Returns persistent-source identifiers for the caller's sale_allocations rows; no independent transaction. */
-async function issueInventoryUnchecked(context: OperationContext, input: { sourceId: string; lines: readonly IssueLine[] }): Promise<InventoryAllocation[]> {
+async function issueInventoryUnchecked(context: OperationContext, input: { sourceId: string; sourceKind?: 'sale_issue' | 'purchase_return'; lines: readonly IssueLine[] }): Promise<InventoryAllocation[]> {
   if (!input.lines.length) throw new AppError('INVALID_REQUEST', 400, '库存出库明细不能为空');
   const demand = new Map<string, bigint>();
   if (new Set(input.lines.map(line => line.lineId.toLowerCase())).size !== input.lines.length) inventoryError('RELATED_RECORD_CONFLICT', '重复的逻辑行标识');
@@ -57,7 +57,8 @@ async function issueInventoryUnchecked(context: OperationContext, input: { sourc
   const keys = [...new Map(input.lines.map(line => [stockKey(line), line])).values()];
   const enabled = await context.client.query<{ active: boolean }>('SELECT p.active AND w.active AS active FROM unnest($1::uuid[],$2::uuid[]) k(product_id,warehouse_id) JOIN products p ON p.id=k.product_id JOIN warehouses w ON w.id=k.warehouse_id', [keys.map(key => key.productId), keys.map(key => key.warehouseId)]);
   if (enabled.rows.length !== keys.length || enabled.rows.some(row => !row.active)) throw new AppError('RELATED_RECORD_CONFLICT', 409, '商品或仓库不存在或已停用');
-  const sequenceResult = await context.client.query<{ count: string }>("SELECT count(*) AS count FROM stock_movements WHERE source_kind='sale_issue' AND source_id=$1", [input.sourceId]);
+  const sourceKind = input.sourceKind ?? 'sale_issue';
+  const sequenceResult = await context.client.query<{ count: string }>("SELECT count(*) AS count FROM stock_movements WHERE source_kind=$2 AND source_id=$1", [input.sourceId, sourceKind]);
   const sequenceStart = safeNumber(BigInt(sequenceResult.rows[0]!.count));
   await lockStockBalances(context.client, input.lines);
   const locked = await lockBatches(context.client, input.lines);
@@ -92,7 +93,7 @@ async function issueInventoryUnchecked(context: OperationContext, input: { sourc
     for (const { batch, amount } of selected) {
       const allocated = allocateFromSource({ quantity: BigInt(batch.remaining_quantity_base), amount: parseMoney(batch.remaining_cost_amount), allocatedQuantity: 0n, allocatedAmount: 0n }, amount);
       const id = randomUUID();
-      await changeBatch(context, batch, -amount, -allocated.amount, { sourceKind: 'sale_issue', sourceId: input.sourceId, sourceLineId: id, effectSlot: 'issue' });
+      await changeBatch(context, batch, -amount, -allocated.amount, { sourceKind, sourceId: input.sourceId, sourceLineId: id, effectSlot: 'issue' });
       result.push({ id, lineId: line.lineId, productId: batch.product_id, warehouseId: batch.warehouse_id, batchId: batch.id, quantityBase: safeNumber(amount), costAmount: formatMoney(allocated.amount), inputUnitCost: batch.input_unit_cost, multiplierBase: Number(batch.multiplier_snapshot), issueSequence: safeNumber(BigInt(sequenceStart) + BigInt(result.length) + 1n) });
     }
   }
@@ -157,7 +158,7 @@ export async function rebuildStockBalances(client: PoolClient, keys: readonly St
 }
 
 /** Converts integer/decimal boundary failures to a non-retryable business validation error. */
-export async function issueInventory(context: OperationContext, input: { sourceId: string; lines: readonly IssueLine[] }): Promise<InventoryAllocation[]> {
+export async function issueInventory(context: OperationContext, input: { sourceId: string; sourceKind?: 'sale_issue' | 'purchase_return'; lines: readonly IssueLine[] }): Promise<InventoryAllocation[]> {
   try { return await issueInventoryUnchecked(context, input); }
   catch (error) { if (error instanceof RangeError) throw new AppError('INVALID_QUANTITY', 422, '库存需求数量或成本超过安全范围'); throw error; }
 }

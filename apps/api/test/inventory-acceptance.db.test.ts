@@ -15,7 +15,7 @@ test('independent acceptance: summary rebuild requires agreement between batches
     };
     const product = await post('/api/v1/products',{code:'independent-stock',name:'独立核验商品',baseUnit:{name:'瓶',defaultSalePrice:'5'}});
     const warehouse = await post('/api/v1/warehouses',{code:'independent',name:'核验仓'});
-    const receipt = await post('/api/v1/receipts',{kind:'purchase',warehouseId:warehouse.id,receivedAt:'2026-01-01T00:00:00Z',lines:[{productId:product.id,unitId:product.baseUnitId,quantity:3,unitCost:'2.123456'}]});
+    const receipt = await post('/api/v1/receipts',{kind:'opening',warehouseId:warehouse.id,receivedAt:'2026-01-01T00:00:00Z',lines:[{productId:product.id,unitId:product.baseUnitId,quantity:3,unitCost:'2.123456'}]});
     const key = [{productId:product.id,warehouseId:warehouse.id}];
     await f.pool.query('UPDATE stock_balances SET quantity_base=1,cost_amount=0 WHERE product_id=$1',[product.id]);
     await withTransaction(f.pool,client=>rebuildStockBalances(client,key));

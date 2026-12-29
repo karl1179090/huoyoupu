@@ -1,3 +1,4 @@
+import {sumPackageQuantities} from '@huoyoupu/money';
 import {randomUUID} from 'node:crypto';
 import type {PoolClient} from 'pg';
 import {parseSchema,projectOrderResponse,type SchemaValue} from '@huoyoupu/contracts';
@@ -16,16 +17,16 @@ export async function printData(sql:Sql,orderId:string,query:{revisionId?:string
  if(!versionId){const row=(await sql.query('SELECT t.default_version_id FROM company_profiles c JOIN print_templates t ON t.id=c.default_template_id WHERE c.id=1 AND t.active')).rows[0];if(!row)throw new AppError('PRINT_LAYOUT_INVALID',422,'请先选择默认打印模板或明确模板版本');versionId=String(row.default_version_id);}
  const template=await getTemplateVersion(sql,versionId);
  // Always project employee-visible OrderPublic, including for administrators.
- return parseSchema('PrintData',{order:projectOrderResponse('employee','detail',order),company:await getCompany(sql),templateVersionId:template.id,templateVersionNo:template.versionNo,config:template.config,isCurrentOrderRevision:order.isCurrentRevision});
+ return parseSchema('PrintData',{quantityTotal:sumPackageQuantities(order.lines.map(l=>l.quantity??l.quantityBase)),order:projectOrderResponse('employee','detail',order),company:await getCompany(sql),templateVersionId:template.id,templateVersionNo:template.versionNo,config:template.config,isCurrentOrderRevision:order.isCurrentRevision});
 }
 
 export async function getPrintJob(sql: Sql, id: string): Promise<SchemaValue<'PrintJob'>> {
-  const {rows} = await sql.query<PrintJobRow>('SELECT * FROM print_jobs WHERE id=$1', [id]);
+  const {rows} = await sql.query<PrintJobRow>('SELECT * FROM print_jobs WHERE id=$1 AND legacy_document_id IS NULL', [id]);
   if (!rows[0]) throw new AppError('NOT_FOUND', 404, '打印请求不存在');
   return jobFromRow(rows[0]);
 }
 
-function requireOwner(operatorId: string, actor: Actor) {
+export function requireOwner(operatorId: string, actor: Actor) {
   if (actor.role !== 'admin' && operatorId !== actor.id) {
     throw new AppError('FORBIDDEN', 403, '只能填写本人发起的打印状态');
   }
@@ -33,7 +34,7 @@ function requireOwner(operatorId: string, actor: Actor) {
 
 /** This check must also run before idempotency cache lookup, using the current actor. */
 export async function authorizePrintStatus(sql: Sql, id: string, actor: Actor): Promise<void> {
-  const {rows} = await sql.query<{operator_id: string}>('SELECT operator_id FROM print_jobs WHERE id=$1', [id]);
+  const {rows} = await sql.query<{operator_id: string}>('SELECT operator_id FROM print_jobs WHERE id=$1 AND legacy_document_id IS NULL', [id]);
   if (!rows[0]) throw new AppError('NOT_FOUND', 404, '打印请求不存在');
   requireOwner(rows[0].operator_id, actor);
 }
@@ -78,7 +79,7 @@ export async function setPrintJobStatus(context: OperationContext, id: string, i
   const {client, actor} = context;
   // Serialize with creation and reprint checks, always locking the order before its job.
   await client.query('SELECT id FROM sales_orders WHERE id=(SELECT order_id FROM print_jobs WHERE id=$1) FOR UPDATE', [id]);
-  const result = await client.query<PrintJobRow>('SELECT * FROM print_jobs WHERE id=$1 FOR UPDATE', [id]);
+  const result = await client.query<PrintJobRow>('SELECT * FROM print_jobs WHERE id=$1 AND legacy_document_id IS NULL FOR UPDATE', [id]);
   if (!result.rows[0]) throw new AppError('NOT_FOUND', 404, '打印请求不存在');
   const before = jobFromRow(result.rows[0]);
   requireOwner(before.operatorId, actor);

@@ -915,7 +915,7 @@ describe('Inventory & Finance Real Browser Event & Network Interception Tests (1
 
     // Verify modal header shows stale badge and stale alert
     assert.ok(await page.locator('.modal-header span.badge-warning:has-text("已过期 (原业务单据已变动)")').isVisible());
-    assert.ok(await page.locator('.fin-stale-alert:has-text("该快照生成后原来源已变化 (stale: true)")').isVisible());
+    assert.ok(await page.locator('.fin-stale-alert:has-text("该快照生成后原来源已变化")').isVisible());
 
     // Close modal
     await page.click('.modal-header button:has-text("✕")');

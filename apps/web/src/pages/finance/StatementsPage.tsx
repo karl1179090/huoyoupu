@@ -320,7 +320,7 @@ export function StatementsPage({
           <div className="fin-header-title">
             <h1>客户往来月结对账单</h1>
             <p>
-              按明确期间封存销售、退货、实收与期末应收对账快照。新旧快照独立追溯，自动感知原单据更正（stale）。
+              按明确期间封存销售、退货、实收与期末应收对账快照。新旧快照独立追溯，自动感知原单据更正。
             </p>
           </div>
         </div>
@@ -572,7 +572,7 @@ export function StatementsPage({
                 <div className="fin-stale-alert">
                   <div className="fin-stale-alert-title">
                     <AlertCircleIcon size={16} />
-                    <span>该快照生成后原来源已变化 (stale: true)</span>
+                    <span>该快照生成后原来源已变化，当前快照已失效</span>
                   </div>
                   <div>
                     原单据可能已被修改、退货或冲正。旧快照金额与明细保持不可篡改历史记录，如需最新结算请为该期间重新生成对账单。
@@ -607,6 +607,32 @@ export function StatementsPage({
                   <div className="tabular-nums" style={{ fontSize: '16px', fontWeight: 700, color: 'var(--text-main)' }}>¥{activeStatement.closingBalance}</div>
                 </div>
               </div>
+
+              {/* Cutover Boundary Panel */}
+              {activeStatement.cutover && (
+                <div style={{ padding: '10px 12px', background: '#fffbeb', border: '1px solid #fde68a', borderRadius: '6px', fontSize: '12px' }}>
+                  <div style={{ fontWeight: 700, marginBottom: '6px', color: '#92400e', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px' }}>
+                    <span>期初建账切换边界 · 切换时点 {formatShanghaiDisplay(activeStatement.cutover.effectiveAt)}</span>
+                    <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                      {activeStatement.cutover.historicalAllocationGap && (
+                        <span className="badge badge-warning">存在历史未分配差异缺口</span>
+                      )}
+                      {Boolean((activeStatement.cutover as { historyGaps?: boolean }).historyGaps) && (
+                        <span className="badge badge-danger">历史余额或交易金额依据不全，切勿视为已核实的 0</span>
+                      )}
+                    </div>
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '6px' }}>
+                    <div>期初结转额：<strong className="tabular-nums">¥{activeStatement.cutover.carryAmount}</strong></div>
+                    <div>历史覆盖起点：<strong>{activeStatement.cutover.coverageStart ? formatShanghaiDisplay(activeStatement.cutover.coverageStart) : '—'}</strong></div>
+                    <div>切换前历史销售：<strong className="tabular-nums">¥{activeStatement.cutover.legacySales}</strong></div>
+                    <div>切换前历史退货：<strong className="tabular-nums">¥{activeStatement.cutover.legacyReturns}</strong></div>
+                    <div>切换前历史收款：<strong className="tabular-nums">¥{activeStatement.cutover.legacyReceipts}</strong></div>
+                    <div>切换前历史退款：<strong className="tabular-nums">¥{activeStatement.cutover.legacyRefunds}</strong></div>
+                    <div>对账差额（核对值）：<strong className="tabular-nums">¥{activeStatement.cutover.reconciliationDifference}</strong></div>
+                  </div>
+                </div>
+              )}
 
               {/* Rows Table */}
               <div>
@@ -644,6 +670,18 @@ export function StatementsPage({
                             href = `/api/v1/orders/${row.sourceId}`;
                           } else if (row.sourceType === 'sales_return' || row.sourceType === 'return') {
                             href = `/api/v1/returns/${row.sourceId}`;
+                          } else if (row.sourceType === 'independent_return') {
+                            href = `/api/v1/independent-returns/${row.sourceId}`;
+                          } else if (
+                            row.sourceType === 'legacy_document' ||
+                            row.sourceType === 'legacy_sale' ||
+                            row.sourceType === 'legacy_sale_return' ||
+                            row.sourceType === 'legacy_receipt' ||
+                            row.sourceType === 'legacy_refund' ||
+                            row.sourceType === 'legacy_purchase' ||
+                            row.sourceType === 'legacy_purchase_return'
+                          ) {
+                            href = `/api/v1/legacy-documents/${row.sourceId}`;
                           } else if (row.sourceType === 'cash_event') {
                             if (!isReversal) {
                               href = `/api/v1/cash-events/${row.sourceId}`;
@@ -651,7 +689,8 @@ export function StatementsPage({
                           }
                           const versionTag = formatSourceVersionTag(row.sourceVersion);
                           return (
-                            <tr key={row.id}>
+                            <React.Fragment key={row.id}>
+                            <tr>
                               <td>{idx + 1}</td>
                               <td className="font-mono">#{row.id.substring(0, 8)}</td>
                               <td>
@@ -687,6 +726,51 @@ export function StatementsPage({
                               <td style={{ fontSize: '11px' }}>{formatShanghaiDisplay(row.effectiveAt)}</td>
                               <td style={{ fontSize: '11px', color: 'var(--text-muted)' }}>{formatShanghaiDisplay(row.recordedAt)}</td>
                             </tr>
+                            {row.allocations && row.allocations.length > 0 && (
+                              <tr style={{ background: '#f8fafc' }}>
+                                <td />
+                                <td colSpan={6} style={{ fontSize: '11px', paddingTop: '4px', paddingBottom: '6px' }}>
+                                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' }}>
+                                    <strong style={{ color: 'var(--text-muted)' }}>逐单分摊/释放:</strong>
+                                    {row.allocations.map(alloc => {
+                                      const targetText = alloc.orderId
+                                        ? `订单 #${alloc.orderId.slice(0, 8)}`
+                                        : alloc.openingItemId
+                                          ? `期初/旧账分项 #${alloc.openingItemId.slice(0, 8)}`
+                                          : alloc.refundId
+                                            ? `退款 #${alloc.refundId.slice(0, 8)}`
+                                            : alloc.sourceOpeningItemId
+                                              ? `退抵源 #${alloc.sourceOpeningItemId.slice(0, 8)}`
+                                              : '客户余额';
+                                      return (
+                                        <span
+                                          key={alloc.id}
+                                          className={`badge ${alloc.kind === 'release' ? 'badge-warning' : 'badge-success'}`}
+                                          style={{ fontSize: '10px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                                        >
+                                          <span>{alloc.kind === 'release' ? '释放' : '核销'} ¥{alloc.amount} →</span>
+                                          {alloc.orderId && onNavigateToSource ? (
+                                            <button
+                                              type="button"
+                                              onClick={() => onNavigateToSource(`/api/v1/orders/${alloc.orderId}`)}
+                                              style={{ background: 'none', border: 'none', padding: 0, textDecoration: 'underline', color: 'inherit', cursor: 'pointer', fontSize: 'inherit' }}
+                                            >
+                                              {targetText}
+                                            </button>
+                                          ) : (
+                                            <span>{targetText}</span>
+                                          )}
+                                          {alloc.reversesAllocationId && (
+                                            <span>(原#{alloc.reversesAllocationId.slice(0, 8)})</span>
+                                          )}
+                                        </span>
+                                      );
+                                    })}
+                                  </div>
+                                </td>
+                              </tr>
+                            )}
+                            </React.Fragment>
                           );
                         })
                       )}

@@ -2,6 +2,8 @@ import React, { useState, useEffect, useRef } from 'react';
 import type {
   Customer,
   CustomerBalance,
+  CustomerOpeningItem,
+  CustomerOpeningItemInput,
   LedgerEntry,
   OrderSummaryAny,
   PaymentAllocation,
@@ -16,7 +18,6 @@ import {
   CheckIcon,
   AlertCircleIcon,
   RefreshCwIcon,
-  SearchIcon,
   ClipboardIcon,
 } from '../../components/icons/index.js';
 import {
@@ -25,9 +26,9 @@ import {
   formatShanghaiDisplay,
   formatSourceVersionTag,
   parseLedgerKind,
-  formatShanghaiPeriod,
   formatSignedMoney,
   locateTargetAcrossPages,
+  toPaymentAllocations,
   type AllocationDraft,
 } from './financeLogic.js';
 import {
@@ -36,6 +37,7 @@ import {
 } from '../inventory/inventoryLogic.js';
 import { StatementsPage } from './StatementsPage.js';
 import { CashEventsPage } from './CashEventsPage.js';
+import { IndependentReturnModal, type LegacyReturnContext } from './IndependentReturnModal.js';
 import './finance.css';
 
 export interface CustomerFinancePageProps {
@@ -43,6 +45,9 @@ export interface CustomerFinancePageProps {
   onNavigateToSource?: (href: string) => void;
   initialCustomerId?: string;
   initialLedgerEntryId?: string;
+  initialIndependentReturnId?: string;
+  initialLegacyReturnContext?: LegacyReturnContext | null;
+  onClearLegacyReturnContext?: () => void;
 }
 
 export function CustomerFinancePage({
@@ -50,6 +55,9 @@ export function CustomerFinancePage({
   onNavigateToSource,
   initialCustomerId,
   initialLedgerEntryId,
+  initialIndependentReturnId,
+  initialLegacyReturnContext,
+  onClearLegacyReturnContext,
 }: CustomerFinancePageProps) {
   const [subView, setSubView] = useState<'finance' | 'statements' | 'cash-events'>('finance');
   const [customers, setCustomers] = useState<Customer[]>([]);
@@ -66,9 +74,15 @@ export function CustomerFinancePage({
   const [targetLedgerNotFoundError, setTargetLedgerNotFoundError] = useState<string | null>(null);
   const [locatingTargetLedger, setLocatingTargetLedger] = useState(false);
 
-  // Customer Orders (for manual allocation and balance apply)
+  // Customer Orders & Opening Items (for mixed cross-source allocation and balance apply)
   const [customerOrders, setCustomerOrders] = useState<OrderSummaryAny[]>([]);
-  const [loadingOrders, setLoadingOrders] = useState(false);
+  const [, setLoadingOrders] = useState(false);
+  const [openingItems, setOpeningItems] = useState<CustomerOpeningItem[]>([]);
+  const [openingItemsNextCursor, setOpeningItemsNextCursor] = useState<string | null>(null);
+
+  // Independent / Legacy Return modal
+  const [indReturnOpen, setIndReturnOpen] = useState(Boolean(initialIndependentReturnId || initialLegacyReturnContext));
+  const [activeIndReturnId, setActiveIndReturnId] = useState<string | null>(initialIndependentReturnId || null);
 
   // Cash Receipt / Refund Modal
   const [cashModalOpen, setCashModalOpen] = useState(false);
@@ -109,6 +123,10 @@ export function CustomerFinancePage({
   const [openingDate, setOpeningDate] = useState(initialShTime.date);
   const [openingTime, setOpeningTime] = useState(initialShTime.time);
   const [openingReason, setOpeningReason] = useState('期初往来账款对账录入');
+  const [openingUseItems, setOpeningUseItems] = useState(false);
+  const [openingDraftItems, setOpeningDraftItems] = useState<CustomerOpeningItemInput[]>([
+    { businessDate: initialShTime.date, amount: '500.00', reason: '历史未结货款' },
+  ]);
   const [submittingOpening, setSubmittingOpening] = useState(false);
 
   // Idempotency keys & frozen payloads per user intention (P1: frozen on retry, rotated on modification)
@@ -142,6 +160,23 @@ export function CustomerFinancePage({
       setSelectedCustomerId(initialCustomerId);
     }
   }, [initialCustomerId]);
+
+  useEffect(() => {
+    if (initialIndependentReturnId) {
+      setActiveIndReturnId(initialIndependentReturnId);
+      setIndReturnOpen(true);
+    }
+  }, [initialIndependentReturnId]);
+
+  useEffect(() => {
+    if (initialLegacyReturnContext) {
+      setActiveIndReturnId(null);
+      if (initialLegacyReturnContext.customerId) {
+        setSelectedCustomerId(initialLegacyReturnContext.customerId);
+      }
+      setIndReturnOpen(true);
+    }
+  }, [initialLegacyReturnContext]);
 
   // Scope & Generation guard for Customer Finance async requests (P2)
   const financeScopeRef = useRef<{ customerId: string; generation: number }>({ customerId: '', generation: 0 });
@@ -196,9 +231,12 @@ export function CustomerFinancePage({
     }
     try {
       const cursor = reset ? undefined : (ledgerNextCursor || undefined);
-      const [bal, ledRes] = await Promise.all([
+      const [bal, ledRes, openRes] = await Promise.all([
         api.getCustomerBalance(cid),
         api.getCustomerLedger(cid, { limit: 50, cursor }),
+        reset
+          ? api.listCustomerOpeningItems(cid, { limit: 100 }).catch(() => ({ items: [], nextCursor: null, asOf: '' }))
+          : Promise.resolve(null),
       ]);
 
       // Guard: discard stale responses if customer or generation changed
@@ -207,6 +245,10 @@ export function CustomerFinancePage({
       }
 
       setBalance(bal);
+      if (openRes) {
+        setOpeningItems(openRes.items);
+        setOpeningItemsNextCursor(openRes.nextCursor);
+      }
       if (reset) {
         setLedger(ledRes.items);
         ledgerRef.current = ledRes.items;
@@ -348,14 +390,37 @@ export function CustomerFinancePage({
     }
   }, [manualAllocations, cashAmount, cashKind, allocationMode]);
 
+  const createDefaultDraftAllocation = (defaultAmount = '50.00'): AllocationDraft | null => {
+    const firstOrder = customerOrders.find(
+      o => !manualAllocations.some(a => a.targetType !== 'opening_item' && a.orderId === o.id)
+    );
+    if (firstOrder) {
+      return { targetType: 'order', orderId: firstOrder.id, amount: defaultAmount };
+    }
+    const firstOpen = openingItems.find(
+      oi => Number(oi.outstandingAmount) > 0 && !manualAllocations.some(a => a.targetType === 'opening_item' && a.openingItemId === oi.id)
+    ) ?? openingItems[0];
+    if (firstOpen) {
+      return {
+        targetType: 'opening_item',
+        orderId: '',
+        openingItemId: firstOpen.id,
+        expectedVersion: firstOpen.version,
+        amount: defaultAmount,
+      };
+    }
+    if (customerOrders[0]) {
+      return { targetType: 'order', orderId: customerOrders[0].id, amount: defaultAmount };
+    }
+    return null;
+  };
+
   const addManualAllocation = () => {
     rotateCashKey();
-    if (customerOrders.length === 0) return;
-    const availableOrder = customerOrders.find(
-      o => !manualAllocations.some(a => a.orderId === o.id)
-    );
-    const orderId = availableOrder ? availableOrder.id : customerOrders[0]!.id;
-    setManualAllocations(prev => [...prev, { orderId, amount: '50.00' }]);
+    const draft = createDefaultDraftAllocation('50.00');
+    if (draft) {
+      setManualAllocations(prev => [...prev, draft]);
+    }
   };
 
   const updateManualAllocation = (idx: number, patch: Partial<AllocationDraft>) => {
@@ -397,10 +462,10 @@ export function CustomerFinancePage({
             setError(allocationValidation.error || '多单分摊校验未通过');
             return;
           }
-          allocationsPayload = manualAllocations.map(a => ({
-            orderId: a.orderId,
-            amount: validateMoney(a.amount).value!,
-          }));
+          allocationsPayload = toPaymentAllocations(
+            manualAllocations,
+            raw => validateMoney(raw).value!
+          );
         }
 
         payload = {
@@ -443,7 +508,7 @@ export function CustomerFinancePage({
         `${prefix}单据 #${res.id.substring(0, 8)}。` +
         (res.kind === 'receipt'
           ? (payload.kind === 'receipt' && payload.allocationMode === 'manual'
-            ? `已手动分配至 ${res.allocations?.length || 0} 张订单，剩余 ¥${allocationValidation.remainingUnallocated} 留存账户未分配预存。`
+            ? `已手动分配至 ${res.allocations?.length || 0} 笔目标项（含订单/旧账分项），剩余 ¥${allocationValidation.remainingUnallocated} 留存账户未分配预存。`
             : `系统已自动核销最早欠款。`)
           : `实退资金已按服务端规则冲减对应资金来源。`)
       );
@@ -467,7 +532,7 @@ export function CustomerFinancePage({
       payload = frozenBalanceApplyPayloadRef.current.payload;
     } else {
       if (balanceAllocations.length === 0) {
-        setError('请至少添加一行需要核销的订单');
+        setError('请至少添加一行需要核销的订单或旧账分项');
         return;
       }
 
@@ -481,10 +546,10 @@ export function CustomerFinancePage({
       payload = {
         expectedVersion: balance.version,
         reason: balanceApplyReason.trim() || undefined,
-        allocations: balanceAllocations.map(a => ({
-          orderId: a.orderId,
-          amount: validateMoney(a.amount).value!,
-        })),
+        allocations: toPaymentAllocations(
+          balanceAllocations,
+          raw => validateMoney(raw).value!
+        ),
       };
       frozenBalanceApplyPayloadRef.current = { customerId: selectedCustomerId, payload };
     }
@@ -502,11 +567,11 @@ export function CustomerFinancePage({
       setBalance(updatedBalance);
       setBalanceApplyModalOpen(false);
       setBalanceAllocations([]);
-      setSuccessMsg('已成功使用未分配实收款抵扣核销订单！');
+      setSuccessMsg(`已完成 ${payload.allocations.length} 笔未分配实收款抵扣核销！`);
       void loadCustomerFinance(selectedCustomerId, true);
       void loadCustomerOrders(selectedCustomerId);
     } catch (err: unknown) {
-      setError(err instanceof Error ? `余额核销订单失败: ${err.message}` : '余额核销订单失败');
+      setError(err instanceof Error ? `余额核销失败: ${err.message}` : '余额核销失败');
     } finally {
       setSubmittingBalanceApply(false);
     }
@@ -531,6 +596,16 @@ export function CustomerFinancePage({
         amount: amountCheck.value!,
         effectiveAt: shanghaiEffectiveAt,
         reason: openingReason.trim(),
+        ...(openingUseItems && openingDraftItems.length > 0
+          ? {
+              items: openingDraftItems.map(it => ({
+                businessDate: it.businessDate,
+                amount: it.amount.trim(),
+                reason: it.reason.trim(),
+                ...(it.legacyDocumentId?.trim() ? { legacyDocumentId: it.legacyDocumentId.trim() } : {}),
+              })),
+            }
+          : {}),
       };
       frozenOpeningPayloadRef.current = { customerId: selectedCustomerId, payload };
     }
@@ -611,15 +686,24 @@ export function CustomerFinancePage({
           </button>
           <button
             onClick={() => {
+              setActiveIndReturnId(null);
+              setIndReturnOpen(true);
+            }}
+            className="btn btn-secondary"
+          >
+            独立 / 旧单退货
+          </button>
+          <button
+            onClick={() => {
               setBalanceAllocations([]);
               balanceApplyKeyRef.current = crypto.randomUUID();
               setBalanceApplyModalOpen(true);
             }}
             className="btn btn-secondary"
-            disabled={!balance || parseFloat(balance.unallocatedAmount) <= 0}
-            title={parseFloat(balance?.unallocatedAmount || '0') <= 0 ? '当前无可用未分配实收款' : '使用既有未分配实收款抵扣订单'}
+            disabled={!balance || balance.unallocatedAmount === null || parseFloat(balance.unallocatedAmount) <= 0}
+            title={!balance || balance.unallocatedAmount === null || parseFloat(balance.unallocatedAmount) <= 0 ? '当前无可用未分配实收款（或尚未核实）' : '使用既有未分配实收款抵扣订单或期初分项'}
           >
-            <span>余额核销订单</span>
+            <span>余额核销</span>
           </button>
           <button
             onClick={() => {
@@ -732,10 +816,12 @@ export function CustomerFinancePage({
 
         <div className="fin-stat-card">
           <span className="fin-stat-label">未分配实收款 (元)</span>
-          <div className="fin-stat-value tabular-nums" style={{ color: 'var(--text-main)' }}>
-            ¥{balance?.unallocatedAmount || '0.00'}
+          <div className="fin-stat-value tabular-nums" style={{ color: balance && balance.unallocatedAmount === null ? 'var(--warning)' : 'var(--text-main)' }}>
+            {balance
+              ? (balance.unallocatedAmount === null ? '不可用 (未核实)' : `¥${balance.unallocatedAmount}`)
+              : '¥0.00'}
           </div>
-          <span className="fin-stat-desc">已收款但未关联指定订单明细</span>
+          <span className="fin-stat-desc">已收款但未关联指定订单或期初分项</span>
         </div>
 
         <div className="fin-stat-card">
@@ -746,6 +832,83 @@ export function CustomerFinancePage({
           <span className="fin-stat-desc">正数表示客户欠款，负数表示客户多存</span>
         </div>
       </div>
+
+      {/* Itemized Opening Items & Cross-Source Legacy Items */}
+      {openingItems.length > 0 && (
+        <div className="card">
+          <div className="card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div>
+              <span style={{ fontWeight: 600, fontSize: '14px' }}>期初明细项与历史未结凭据 ({openingItems.length} 项)</span>
+              <span style={{ fontSize: '12px', color: 'var(--text-muted)', marginLeft: '8px' }}>
+                可与系统新销售单在同一笔收款或余额核销中混合指定分配
+              </span>
+            </div>
+            {openingItemsNextCursor && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => {
+                  if (!selectedCustomerId || !openingItemsNextCursor) return;
+                  void api.listCustomerOpeningItems(selectedCustomerId, { limit: 100, cursor: openingItemsNextCursor })
+                    .then(res => {
+                      setOpeningItems(prev => [...prev, ...res.items]);
+                      setOpeningItemsNextCursor(res.nextCursor);
+                    });
+                }}
+              >
+                加载更多期初分项
+              </button>
+            )}
+          </div>
+          <div className="card-body" style={{ padding: 0, overflowX: 'auto' }}>
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>业务日期</th>
+                  <th>关联旧单号</th>
+                  <th>期初说明 / 原状态</th>
+                  <th className="text-right">核定净额</th>
+                  <th className="text-right">旧单退货冲减</th>
+                  <th className="text-right">当前待收未结</th>
+                  <th className="text-right">可用预存余额</th>
+                  <th>版本</th>
+                </tr>
+              </thead>
+              <tbody>
+                {openingItems.map(oi => (
+                  <tr key={oi.id}>
+                    <td>{oi.businessDate}</td>
+                    <td className="font-mono">
+                      {oi.legacyDocumentId && onNavigateToSource ? (
+                        <button
+                          type="button"
+                          onClick={() => onNavigateToSource(`/api/v1/legacy-documents/${oi.legacyDocumentId}`)}
+                          style={{ background: 'none', border: 'none', padding: 0, color: 'var(--accent)', textDecoration: 'underline', cursor: 'pointer' }}
+                        >
+                          {oi.originalNo || oi.legacyDocumentId.slice(0, 8)}
+                        </button>
+                      ) : (
+                        oi.originalNo || '—'
+                      )}
+                    </td>
+                    <td>
+                      <div>{oi.reason}</div>
+                      {oi.originalStatus && <small style={{ color: 'var(--text-muted)' }}>原状态: {oi.originalStatus}</small>}
+                    </td>
+                    <td className="text-right tabular-nums">{formatSignedMoney(oi.amount, true)}</td>
+                    <td className="text-right tabular-nums">¥{oi.returnAmount}</td>
+                    <td className="text-right tabular-nums" style={{ fontWeight: 700, color: Number(oi.outstandingAmount) > 0 ? 'var(--danger)' : 'var(--text-muted)' }}>
+                      ¥{oi.outstandingAmount}
+                    </td>
+                    <td className="text-right tabular-nums" style={{ color: 'var(--success)' }}>¥{oi.availableAmount}</td>
+                    <td className="font-mono">v{oi.version}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {/* Ledger Table */}
       <div className="card">
@@ -792,6 +955,10 @@ export function CustomerFinancePage({
                     href = `/api/v1/orders/${entry.sourceId}`;
                   } else if (entry.sourceType === 'sales_return' || entry.sourceType === 'return') {
                     href = `/api/v1/returns/${entry.sourceId}`;
+                  } else if (entry.sourceType === 'independent_return') {
+                    href = `/api/v1/independent-returns/${entry.sourceId}`;
+                  } else if (entry.sourceType === 'legacy_document') {
+                    href = `/api/v1/legacy-documents/${entry.sourceId}`;
                   } else if (entry.sourceType === 'cash_event') {
                     if (!isReversal) {
                       href = `/api/v1/cash-events/${entry.sourceId}`;
@@ -994,43 +1161,79 @@ export function CustomerFinancePage({
                             }
                           }}
                         />
-                        <span>手动指定多单分摊 (manual)</span>
+                        <span>手动指定混合分摊 (订单 + 期初分项)</span>
                       </label>
                     </div>
 
                     {allocationMode === 'manual' && (
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                          <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>指定分摊订单与核销金额:</span>
+                          <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>指定分摊订单 / 历史期初分项与核销金额:</span>
                           <button
                             type="button"
                             onClick={addManualAllocation}
                             className="btn btn-secondary btn-sm"
                             style={{ fontSize: '11px', padding: '2px 8px' }}
                           >
-                            + 增加订单分摊
+                            + 增加核销目标
                           </button>
                         </div>
 
                         {manualAllocations.length === 0 ? (
                           <div style={{ textAlign: 'center', padding: '12px', color: 'var(--text-subtle)', fontSize: '12px' }}>
-                            点击上方按钮添加要分摊的客户订单
+                            点击上方按钮添加要分摊的客户订单或期初分项
                           </div>
                         ) : (
-                          manualAllocations.map((alloc, idx) => (
-                            <div key={idx} style={{ display: 'grid', gridTemplateColumns: '2fr 1.2fr 30px', gap: '6px', alignItems: 'center' }}>
-                              <select
-                                className="select"
-                                style={{ fontSize: '12px', height: '30px' }}
-                                value={alloc.orderId}
-                                onChange={e => updateManualAllocation(idx, { orderId: e.target.value })}
-                              >
-                                {customerOrders.map(o => (
-                                  <option key={o.id} value={o.id}>
-                                    单号: {o.orderNo} (应收: ¥{o.totalAmount})
-                                  </option>
-                                ))}
-                              </select>
+                          manualAllocations.map((alloc, idx) => {
+                            const selectedKey = alloc.targetType === 'opening_item'
+                              ? `opening:${alloc.openingItemId || ''}`
+                              : `order:${alloc.orderId}`;
+                            return (
+                              <div key={idx} style={{ display: 'grid', gridTemplateColumns: '2fr 1.2fr 30px', gap: '6px', alignItems: 'center' }}>
+                                <select
+                                  aria-label={`收款分摊第${idx + 1}行目标`}
+                                  className="select"
+                                  style={{ fontSize: '12px', height: '30px' }}
+                                  value={selectedKey}
+                                  onChange={e => {
+                                    const raw = e.target.value;
+                                    if (raw.startsWith('opening:')) {
+                                      const oid = raw.slice('opening:'.length);
+                                      const item = openingItems.find(x => x.id === oid);
+                                      updateManualAllocation(idx, {
+                                        targetType: 'opening_item',
+                                        orderId: '',
+                                        openingItemId: oid,
+                                        expectedVersion: item?.version ?? 1,
+                                      });
+                                    } else {
+                                      const oid = raw.slice('order:'.length);
+                                      updateManualAllocation(idx, {
+                                        targetType: 'order',
+                                        orderId: oid,
+                                        openingItemId: undefined,
+                                        expectedVersion: undefined,
+                                      });
+                                    }
+                                  }}
+                                >
+                                  <optgroup label="销售订单">
+                                    {customerOrders.map(o => (
+                                      <option key={`o-${o.id}`} value={`order:${o.id}`}>
+                                        单号: {o.orderNo} (应收: ¥{o.totalAmount})
+                                      </option>
+                                    ))}
+                                  </optgroup>
+                                  {openingItems.length > 0 && (
+                                    <optgroup label="历史期初分项">
+                                      {openingItems.map(oi => (
+                                        <option key={`oi-${oi.id}`} value={`opening:${oi.id}`}>
+                                          期初 {oi.businessDate} · {oi.originalNo || oi.reason} (待收 ¥{oi.outstandingAmount})
+                                        </option>
+                                      ))}
+                                    </optgroup>
+                                  )}
+                                </select>
 
                               <input
                                 type="text"
@@ -1050,7 +1253,8 @@ export function CustomerFinancePage({
                                 ✕
                               </button>
                             </div>
-                          ))
+                          );
+                          })
                         )}
 
                         <div className="fin-alloc-summary">
@@ -1162,45 +1366,87 @@ export function CustomerFinancePage({
                 </div>
 
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <label style={{ fontSize: '12px', fontWeight: 600 }}>需抵扣的订单及金额 *</label>
+                  <label style={{ fontSize: '12px', fontWeight: 600 }}>需抵扣的订单 / 期初分项及金额 *</label>
                   <button
                     type="button"
                     onClick={() => {
                       rotateBalanceApplyKey();
-                      if (customerOrders.length > 0) {
-                        setBalanceAllocations(prev => [...prev, { orderId: customerOrders[0]!.id, amount: '50.00' }]);
+                      const firstO = customerOrders[0];
+                      const firstOi = openingItems.find(x => Number(x.outstandingAmount) > 0) ?? openingItems[0];
+                      if (firstO) {
+                        setBalanceAllocations(prev => [...prev, { targetType: 'order', orderId: firstO.id, amount: '50.00' }]);
+                      } else if (firstOi) {
+                        setBalanceAllocations(prev => [
+                          ...prev,
+                          { targetType: 'opening_item', orderId: '', openingItemId: firstOi.id, expectedVersion: firstOi.version, amount: '50.00' },
+                        ]);
                       }
                     }}
                     className="btn btn-secondary btn-sm"
                     style={{ fontSize: '11px', padding: '2px 8px' }}
                   >
-                    + 添加抵扣订单
+                    + 添加核销标的
                   </button>
                 </div>
 
                 {balanceAllocations.length === 0 ? (
                   <div style={{ textAlign: 'center', padding: '24px', color: 'var(--text-subtle)', border: '1px dashed var(--border-default)', borderRadius: 'var(--radius-sm)', fontSize: '12px' }}>
-                    请点击上方按钮添加要使用余额抵扣的订单
+                    请点击上方按钮添加要使用余额抵扣的订单或期初分项
                   </div>
                 ) : (
-                  balanceAllocations.map((alloc, idx) => (
-                    <div key={idx} style={{ display: 'grid', gridTemplateColumns: '2fr 1.2fr 30px', gap: '6px', alignItems: 'center' }}>
-                      <select
-                        className="select"
-                        style={{ fontSize: '12px', height: '30px' }}
-                        value={alloc.orderId}
-                        onChange={e => {
-                          rotateBalanceApplyKey();
-                          const val = e.target.value;
-                          setBalanceAllocations(prev => prev.map((a, i) => (i === idx ? { ...a, orderId: val } : a)));
-                        }}
-                      >
-                        {customerOrders.map(o => (
-                          <option key={o.id} value={o.id}>
-                            单号: {o.orderNo} (应收: ¥{o.totalAmount})
-                          </option>
-                        ))}
-                      </select>
+                  balanceAllocations.map((alloc, idx) => {
+                    const selectedKey = alloc.targetType === 'opening_item'
+                      ? `opening:${alloc.openingItemId || ''}`
+                      : `order:${alloc.orderId}`;
+                    return (
+                      <div key={idx} style={{ display: 'grid', gridTemplateColumns: '2fr 1.2fr 30px', gap: '6px', alignItems: 'center' }}>
+                        <select
+                          aria-label={`余额核销第${idx + 1}行目标`}
+                          className="select"
+                          style={{ fontSize: '12px', height: '30px' }}
+                          value={selectedKey}
+                          onChange={e => {
+                            rotateBalanceApplyKey();
+                            const raw = e.target.value;
+                            if (raw.startsWith('opening:')) {
+                              const oid = raw.slice('opening:'.length);
+                              const item = openingItems.find(x => x.id === oid);
+                              setBalanceAllocations(prev =>
+                                prev.map((a, i) =>
+                                  i === idx
+                                    ? { ...a, targetType: 'opening_item', orderId: '', openingItemId: oid, expectedVersion: item?.version ?? 1 }
+                                    : a
+                                )
+                              );
+                            } else {
+                              const oid = raw.slice('order:'.length);
+                              setBalanceAllocations(prev =>
+                                prev.map((a, i) =>
+                                  i === idx
+                                    ? { ...a, targetType: 'order', orderId: oid, openingItemId: undefined, expectedVersion: undefined }
+                                    : a
+                                )
+                              );
+                            }
+                          }}
+                        >
+                          <optgroup label="销售订单">
+                            {customerOrders.map(o => (
+                              <option key={`bo-${o.id}`} value={`order:${o.id}`}>
+                                单号: {o.orderNo} (应收: ¥{o.totalAmount})
+                              </option>
+                            ))}
+                          </optgroup>
+                          {openingItems.length > 0 && (
+                            <optgroup label="历史期初分项">
+                              {openingItems.map(oi => (
+                                <option key={`boi-${oi.id}`} value={`opening:${oi.id}`}>
+                                  期初 {oi.businessDate} · {oi.originalNo || oi.reason} (待收 ¥{oi.outstandingAmount})
+                                </option>
+                              ))}
+                            </optgroup>
+                          )}
+                        </select>
 
                       <input
                         type="text"
@@ -1227,7 +1473,8 @@ export function CustomerFinancePage({
                         ✕
                       </button>
                     </div>
-                  ))
+                  );
+                  })
                 )}
 
                 <div>
@@ -1339,6 +1586,90 @@ export function CustomerFinancePage({
                     }}
                   />
                 </div>
+
+                <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={openingUseItems}
+                    onChange={e => {
+                      rotateOpeningKey();
+                      setOpeningUseItems(e.target.checked);
+                    }}
+                  />
+                  <span>拆分录入历史期初分项明细（便于后续逐单按旧单号混合收款核销）</span>
+                </label>
+
+                {openingUseItems && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', border: '1px solid var(--border-default)', borderRadius: '6px', padding: '8px' }}>
+                    {openingDraftItems.map((it, idx) => (
+                      <div key={idx} style={{ display: 'grid', gridTemplateColumns: '125px 95px 1fr 1fr auto', gap: '6px', alignItems: 'center' }}>
+                        <input
+                          type="date"
+                          className="input"
+                          style={{ fontSize: '11px' }}
+                          value={it.businessDate}
+                          onChange={e => {
+                            rotateOpeningKey();
+                            setOpeningDraftItems(prev => prev.map((x, i) => (i === idx ? { ...x, businessDate: e.target.value } : x)));
+                          }}
+                        />
+                        <input
+                          type="text"
+                          className="input tabular-nums"
+                          style={{ fontSize: '11px' }}
+                          placeholder="金额"
+                          value={it.amount}
+                          onChange={e => {
+                            rotateOpeningKey();
+                            setOpeningDraftItems(prev => prev.map((x, i) => (i === idx ? { ...x, amount: e.target.value } : x)));
+                          }}
+                        />
+                        <input
+                          type="text"
+                          className="input"
+                          style={{ fontSize: '11px' }}
+                          placeholder="依据原因*"
+                          value={it.reason}
+                          onChange={e => {
+                            rotateOpeningKey();
+                            setOpeningDraftItems(prev => prev.map((x, i) => (i === idx ? { ...x, reason: e.target.value } : x)));
+                          }}
+                        />
+                        <input
+                          type="text"
+                          className="input"
+                          style={{ fontSize: '11px' }}
+                          placeholder="关联旧单ID(选填)"
+                          value={it.legacyDocumentId ?? ''}
+                          onChange={e => {
+                            rotateOpeningKey();
+                            setOpeningDraftItems(prev => prev.map((x, i) => (i === idx ? { ...x, legacyDocumentId: e.target.value } : x)));
+                          }}
+                        />
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          onClick={() => {
+                            rotateOpeningKey();
+                            setOpeningDraftItems(prev => prev.filter((_, i) => i !== idx));
+                          }}
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    ))}
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => {
+                        rotateOpeningKey();
+                        setOpeningDraftItems(prev => [...prev, { businessDate: openingDate, amount: '0.00', reason: '' }]);
+                      }}
+                    >
+                      + 增加期初分项
+                    </button>
+                  </div>
+                )}
               </div>
               <div className="modal-footer">
                 <button type="button" onClick={() => setOpeningModalOpen(false)} className="btn btn-secondary">
@@ -1352,6 +1683,24 @@ export function CustomerFinancePage({
           </div>
         </div>
       )}
+
+      <IndependentReturnModal
+        open={indReturnOpen}
+        customers={customers}
+        initialCustomerId={selectedCustomerId}
+        initialReturnId={activeIndReturnId}
+        legacyContext={initialLegacyReturnContext}
+        onClose={() => {
+          setIndReturnOpen(false);
+          setActiveIndReturnId(null);
+          onClearLegacyReturnContext?.();
+        }}
+        onChanged={() => {
+          if (selectedCustomerId) {
+            void loadCustomerFinance(selectedCustomerId, true);
+          }
+        }}
+      />
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Alert, Button, Collapse, Descriptions, Dropdown, Grid, Spin, Table, Tabs, Tag, message, type MenuProps, type TabsProps } from 'antd';
+import { Alert, Button, Collapse, Descriptions, Dropdown, Grid, Space, Spin, Table, Tabs, Tag, message, type MenuProps, type TabsProps } from 'antd';
 import { ArrowLeftOutlined, CreditCardOutlined, DownOutlined, EditOutlined, PrinterOutlined, ReloadOutlined, RollbackOutlined } from '@ant-design/icons';
-import type { OrderAny, OrderLineAny, OrderSettlementDetail, SalesReturn, PrintJob } from '../../api/types.js';
+import type { OrderAdmin, OrderAny, OrderLineAny, OrderSettlementDetail, SalesReturn, PrintJob } from '../../api/types.js';
 import * as api from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.js';
 import { PrintHistory } from '../printing/PrintResults.js';
@@ -23,6 +23,7 @@ interface OrderDetailPageProps {
   onChanged?: () => void;
   onBack: () => void;
   onEditOrder: (orderId: string) => void;
+  onEditDraftOrder?: (draft: OrderAdmin) => void;
   onPrintOrder: (orderId: string, revisionId?: string) => void;
 }
 
@@ -115,7 +116,7 @@ export function OrderDetailPage(props: OrderDetailPageProps) {
   return <Detail key={[props.orderId, props.initialRevisionId, user?.id, isAdmin].join(':')} {...props} isAdmin={isAdmin} />;
 }
 
-function Detail({ orderId, initialRevisionId, embedded, onBack, onChanged, onEditOrder, onPrintOrder, isAdmin }:
+function Detail({ orderId, initialRevisionId, embedded, onBack, onChanged, onEditOrder, onEditDraftOrder, onPrintOrder, isAdmin }:
   OrderDetailPageProps & { isAdmin: boolean }) {
   const [revision, setRevision] = useState(initialRevisionId);
   const [refresh, setRefresh] = useState(0);
@@ -210,6 +211,11 @@ function Detail({ orderId, initialRevisionId, embedded, onBack, onChanged, onEdi
   }
   const toolbar = <div className="od-actions">
     {!mobile && <Button type="text" icon={<ReloadOutlined />} disabled={working} onClick={changed}>刷新</Button>}
+    {isAdmin && !history && draft && 'accountChanges' in order && onEditDraftOrder && (
+      <Button type="primary" icon={!mobile && <EditOutlined />} onClick={() => onEditDraftOrder(order)}>
+        编辑草稿 / 确认
+      </Button>
+    )}
     {confirmed && !order.isDraftRevision && <Button disabled={working} icon={!mobile && <PrinterOutlined />} onClick={() => onPrintOrder(orderId, revision)}>打印预览</Button>}
     {canChange && (!mobile || !embedded) && <Button type="text" disabled={status.locked} icon={!mobile && <EditOutlined />}
       onClick={() => onEditOrder(orderId)}>{embedded ? '编辑' : '更正改单'}</Button>}
@@ -300,7 +306,14 @@ function Detail({ orderId, initialRevisionId, embedded, onBack, onChanged, onEdi
     {mobile && !(manage && draft) && toolbar}
     {manage && draft && <footer className="order-bottom-actions-bar">
       <span className="order-bottom-summary-text">草稿状态 · 合计 ¥{order.totalAmount}</span>
-      <Button type="primary" loading={working} disabled={status.locked} onClick={changeStatus}>确认开单记账</Button>
+      <Space>
+        {onEditDraftOrder && (
+          <Button disabled={working} icon={<EditOutlined />} onClick={() => onEditDraftOrder(order)}>
+            编辑草稿
+          </Button>
+        )}
+        <Button type="primary" loading={working} disabled={status.locked} onClick={changeStatus}>确认开单记账</Button>
+      </Space>
     </footer>}
     {canChange && <>
       <OrderReturnModal order={order} isOpen={dialog === 'return'} onClose={closeDialog} onConflict={changed}

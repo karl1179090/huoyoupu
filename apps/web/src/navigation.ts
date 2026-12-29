@@ -4,6 +4,7 @@ import type { SourceRef, ReportQuery, User } from './api/types.js';
 export const ADMIN_ONLY_PAGES = new Set<string>([
   'order-create',
   'order-edit',
+  'purchases',
   'products',
   'customers',
   'warehouses',
@@ -13,6 +14,7 @@ export const ADMIN_ONLY_PAGES = new Set<string>([
   'finance',
   'cash-events',
   'statements',
+  'transfer',
   'reports',
   'ai-reports',
   'settings-company',
@@ -24,6 +26,14 @@ export interface NavigationTarget {
   orderId?: string;
   revisionId?: string;
   returnId?: string;
+  purchaseId?: string;
+  supplierId?: string;
+  transferBatchId?: string;
+  transferTab?: 'import' | 'archived' | 'export';
+  archivedBillId?: string;
+  legacyDocumentId?: string;
+  legacyLineId?: string;
+  independentReturnId?: string;
   receiptId?: string;
   stocktakeId?: string;
   cashEventId?: string;
@@ -35,6 +45,7 @@ export interface NavigationTarget {
   productId?: string;
   warehouseId?: string;
   batchId?: string;
+  movementEventId?: string;
   rawHref?: string;
   rawSourceRef?: SourceRef;
 }
@@ -106,7 +117,7 @@ export function resolveSourceHref(rawHref: string, rawSource?: SourceRef): Navig
     };
   }
 
-  // 5. Inventory batches/balances: /inventory/batches?productId=...&warehouseId=...#batchId
+  // 5. Inventory batches/balances/movements:
   if (path === '/inventory/batches' || path === '/inventory/balances') {
     const allowedKeys = new Set(['productId', 'warehouseId', 'batchId', 'cursor', 'limit']);
     for (const key of query.keys()) {
@@ -117,6 +128,22 @@ export function resolveSourceHref(rawHref: string, rawSource?: SourceRef): Navig
       productId: query.get('productId') || undefined,
       warehouseId: query.get('warehouseId') || undefined,
       batchId: hash || query.get('batchId') || undefined,
+      rawHref,
+      rawSourceRef: rawSource,
+    };
+  }
+
+  if (path === '/inventory/movements') {
+    const allowedKeys = new Set(['productId', 'warehouseId', 'batchId', 'from', 'to', 'cursor', 'limit']);
+    for (const key of query.keys()) {
+      if (!allowedKeys.has(key)) return null;
+    }
+    return {
+      page: 'inventory',
+      productId: query.get('productId') || undefined,
+      warehouseId: query.get('warehouseId') || undefined,
+      batchId: query.get('batchId') || undefined,
+      movementEventId: hash || undefined,
       rawHref,
       rawSourceRef: rawSource,
     };
@@ -178,6 +205,102 @@ export function resolveSourceHref(rawHref: string, rawSource?: SourceRef): Navig
     return {
       page: 'finance',
       customerId: custMatch[1],
+      rawHref,
+      rawSourceRef: rawSource,
+    };
+  }
+
+  // 10a. Purchase: /purchases/{purchaseId}
+  const purMatch = path.match(/^\/purchases\/([A-Za-z0-9_-]+)$/);
+  if (purMatch) {
+    if (queryStr) return null;
+    return {
+      page: 'purchases',
+      purchaseId: purMatch[1],
+      rawHref,
+      rawSourceRef: rawSource,
+    };
+  }
+
+  // 10b. Purchase Return: /purchase-returns/{returnId}
+  const purRetMatch = path.match(/^\/purchase-returns\/([A-Za-z0-9_-]+)$/);
+  if (purRetMatch) {
+    if (queryStr) return null;
+    return {
+      page: 'purchases',
+      returnId: purRetMatch[1],
+      rawHref,
+      rawSourceRef: rawSource,
+    };
+  }
+
+  // 10c. Supplier Ledger / Balances / Direct: /suppliers/{supplierId}(/ledger|/balances)?
+  const supLedgerMatch = path.match(/^\/suppliers\/([A-Za-z0-9_-]+)\/ledger$/);
+  if (supLedgerMatch) {
+    if (queryStr) return null;
+    return {
+      page: 'purchases',
+      supplierId: supLedgerMatch[1],
+      ledgerEntryId: hash || undefined,
+      rawHref,
+      rawSourceRef: rawSource,
+    };
+  }
+  const supMatch = path.match(/^\/suppliers\/([A-Za-z0-9_-]+)(?:\/balances)?$/);
+  if (supMatch) {
+    if (queryStr) return null;
+    return {
+      page: 'purchases',
+      supplierId: supMatch[1],
+      rawHref,
+      rawSourceRef: rawSource,
+    };
+  }
+
+  // 10d. Transfer & Archived Bills: /transfer/imports/{batchId}, /archived-bills/{id}
+  const transferBatchMatch = path.match(/^\/transfer\/imports\/([A-Za-z0-9_-]+)$/);
+  if (transferBatchMatch) {
+    if (queryStr) return null;
+    return {
+      page: 'transfer',
+      transferBatchId: transferBatchMatch[1],
+      transferTab: 'import',
+      rawHref,
+      rawSourceRef: rawSource,
+    };
+  }
+  const archivedBillMatch = path.match(/^\/archived-bills\/([A-Za-z0-9_-]+)$/);
+  if (archivedBillMatch) {
+    if (queryStr) return null;
+    return {
+      page: 'transfer',
+      archivedBillId: archivedBillMatch[1],
+      transferTab: 'archived',
+      rawHref,
+      rawSourceRef: rawSource,
+    };
+  }
+
+  // 10e. Legacy Business Documents: /legacy-documents/{id}(#lineId)?
+  const legacyMatch = path.match(/^\/legacy-documents\/([A-Za-z0-9_-]+)$/);
+  if (legacyMatch) {
+    if (queryStr) return null;
+    return {
+      page: 'legacy',
+      legacyDocumentId: legacyMatch[1],
+      legacyLineId: hash || undefined,
+      rawHref,
+      rawSourceRef: rawSource,
+    };
+  }
+
+  // 10f. Independent Returns: /independent-returns/{returnId}
+  const indRetMatch = path.match(/^\/independent-returns\/([A-Za-z0-9_-]+)$/);
+  if (indRetMatch) {
+    if (queryStr) return null;
+    return {
+      page: 'finance',
+      independentReturnId: indRetMatch[1],
       rawHref,
       rawSourceRef: rawSource,
     };

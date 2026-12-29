@@ -59,7 +59,7 @@ async function seed(app:App,adminPassword:string,employeePassword:string){
  const receivedAt=new Date(Date.now()-3*86400000).toISOString();
  const receipts=[];
  for(const [index,warehouse] of warehouses.entries()){
-  receipts.push(await post('/receipts',{kind:'purchase',warehouseId:warehouse.id,receivedAt,supplierReference:`虚构联调批次${index+1}`,lines:products.map((product,i)=>({productId:product.id,unitId:product.units.find(unit=>unit.multiplierBase>1)!.id,quantity:5,unitCost:i===0?'24.000000':'30.000000'}))},'Receipt'));
+  receipts.push(await post('/receipts',{kind:'opening',warehouseId:warehouse.id,receivedAt,supplierReference:`虚构联调批次${index+1}`,lines:products.map((product,i)=>({productId:product.id,unitId:product.units.find(unit=>unit.multiplierBase>1)!.id,quantity:5,unitCost:i===0?'24.000000':'30.000000'}))},'Receipt'));
  }
  const draftInput={customerId:customer.id,addressId:addresses[0]!.id,lines:[{clientLineId:'main',productId:products[0]!.id,warehouseId:warehouses[0]!.id,unitId:products[0]!.units.find(unit=>unit.multiplierBase>1)!.id,quantity:1,unitPrice:'40.000000',allocationMode:'auto'},{clientLineId:'second',productId:products[0]!.id,warehouseId:warehouses[1]!.id,unitId:products[0]!.baseUnitId,quantity:2,unitPrice:'3.500000',allocationMode:'auto'}],discountAmount:'1.00',roundOffAmount:'0.00',remark:'虚构已确认销售，多仓明细供联调'};
  const order=await post('/orders',draftInput,'OrderAdmin');

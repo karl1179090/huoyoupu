@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
-import type { SourceRef, ReportQuery } from './api/types.js';
+import type { SourceRef, ReportQuery, LegacyCopy, OrderAdmin } from './api/types.js';
+import type { LegacyReturnContext } from './pages/finance/IndependentReturnModal.js';
 import * as api from './api/client.js';
 import { useAuth } from './context/AuthContext.js';
 import { AppLayout, type PageId } from './components/layout/AppLayout.js';
@@ -32,6 +33,9 @@ export { NavigationTarget, resolveSourceHref, ADMIN_ONLY_PAGES };
 
 const OrderCreatePage = React.lazy(() => import('./pages/sales/OrderCreatePage.js').then(m => ({ default: m.OrderCreatePage })));
 const OrderEditPage = React.lazy(() => import('./pages/sales/OrderEditPage.js').then(m => ({ default: m.OrderEditPage })));
+const PurchasePage = React.lazy(() => import('./pages/purchase/PurchasePage.js').then(m => ({ default: m.PurchasePage })));
+const TransferPage = React.lazy(() => import('./pages/transfer/TransferPage.js').then(m => ({ default: m.TransferPage })));
+const LegacyPage = React.lazy(() => import('./pages/legacy/LegacyPage.js').then(m => ({ default: m.LegacyPage })));
 
 export function App() {
   const { user, loading, isAdmin, isEmployee } = useAuth();
@@ -47,6 +51,9 @@ export function App() {
   const [selectedRevisionId, setSelectedRevisionId] = useState<string | null>(null);
   const [navTarget, setNavTarget] = useState<NavigationTarget | null>(null);
   const [unresolvedSource, setUnresolvedSource] = useState<SourceRef | { href: string } | null>(null);
+  const [legacyCopyDraft, setLegacyCopyDraft] = useState<LegacyCopy | null>(null);
+  const [draftOrderToEdit, setDraftOrderToEdit] = useState<OrderAdmin | null>(null);
+  const [legacyReturnContext, setLegacyReturnContext] = useState<LegacyReturnContext | null>(null);
   const pendingTargetRef = useRef<NavigationTarget | null>(null);
   const navSeqRef = useRef(0);
 
@@ -264,6 +271,10 @@ export function App() {
       case 'order-create':
         return (
           <OrderCreatePage
+            initialLegacyCopy={legacyCopyDraft?.kind === 'sale' ? legacyCopyDraft : null}
+            onClearLegacyCopy={() => setLegacyCopyDraft(null)}
+            initialDraftOrder={draftOrderToEdit}
+            onClearDraftOrder={() => setDraftOrderToEdit(null)}
             onOrderCreated={id => {
               setSelectedOrderId(id);
               setSelectedRevisionId(null);
@@ -292,6 +303,13 @@ export function App() {
               setSelectedRevisionId(null);
               setNavTarget(null);
               setActivePage('order-edit');
+            }}
+            onEditDraftOrder={draft => {
+              setDraftOrderToEdit(draft);
+              setSelectedOrderId(null);
+              setSelectedRevisionId(null);
+              setNavTarget(null);
+              setActivePage('order-create');
             }}
             onPrintOrder={(id, revisionId) => {
               setSelectedOrderId(id);
@@ -331,6 +349,55 @@ export function App() {
           />
         );
 
+      case 'transfer':
+        return (
+          <TransferPage
+            initialBatchId={navTarget?.transferBatchId}
+            initialArchivedBillId={navTarget?.archivedBillId}
+            initialTab={navTarget?.transferTab}
+            onOpenOrder={id => {
+              setSelectedOrderId(id);
+              setSelectedRevisionId(null);
+              setNavTarget(null);
+              setActivePage('order-detail');
+            }}
+          />
+        );
+
+      case 'purchases':
+        return (
+          <PurchasePage
+            initialPurchaseId={navTarget?.purchaseId}
+            initialSupplierId={navTarget?.supplierId}
+            initialLegacyCopy={legacyCopyDraft?.kind === 'purchase' ? legacyCopyDraft : null}
+            onClearLegacyCopy={() => setLegacyCopyDraft(null)}
+          />
+        );
+
+      case 'legacy':
+        return (
+          <LegacyPage
+            initialDocumentId={navTarget?.legacyDocumentId}
+            initialLineId={navTarget?.legacyLineId}
+            onCopyLegacyDraft={copy => {
+              setLegacyCopyDraft(copy);
+              setActivePage(copy.kind === 'purchase' ? 'purchases' : 'order-create');
+            }}
+            onNavigateToCustomerFinance={cid => {
+              setNavTarget({ page: 'finance', customerId: cid });
+              setActivePage('finance');
+            }}
+            onOpenIndependentReturn={rid => {
+              handleNavigateToHref(`/independent-returns/${rid}`);
+            }}
+            onStartLegacyReturn={ctx => {
+              setLegacyReturnContext(ctx);
+              setNavTarget({ page: 'finance', customerId: ctx.customerId });
+              setActivePage('finance');
+            }}
+          />
+        );
+
       case 'products':
         return <ProductListPage />;
 
@@ -345,11 +412,13 @@ export function App() {
           <InventoryListPage
             onNavigateToReceipt={() => setActivePage('receipt-create')}
             onNavigateToStocktake={() => setActivePage('stocktake')}
+            onNavigateToPurchase={() => void applyNavigationTarget({ page: 'purchases' })}
             {...({
               initialReceiptId: navTarget?.receiptId,
               initialWarehouseId: navTarget?.warehouseId,
               initialProductId: navTarget?.productId,
               initialBatchId: navTarget?.batchId,
+              initialMovementEventId: navTarget?.movementEventId,
             } as Record<string, unknown>)}
           />
         );
@@ -359,6 +428,7 @@ export function App() {
           <ReceiptCreatePage
             onBack={() => setActivePage('inventory')}
             onReceiptCreated={() => setActivePage('inventory')}
+            onNavigateToPurchase={() => void applyNavigationTarget({ page: 'purchases' })}
           />
         );
 
@@ -377,9 +447,12 @@ export function App() {
           <CustomerFinancePage
             onNavigateToStatements={() => setActivePage('statements')}
             onNavigateToSource={handleNavigateToHref}
+            initialLegacyReturnContext={legacyReturnContext}
+            onClearLegacyReturnContext={() => setLegacyReturnContext(null)}
             {...({
               initialCustomerId: navTarget?.customerId,
               initialLedgerEntryId: navTarget?.ledgerEntryId,
+              initialIndependentReturnId: navTarget?.independentReturnId,
             } as Record<string, unknown>)}
           />
         );

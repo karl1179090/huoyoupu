@@ -1,4 +1,4 @@
-import {parseSchema,type SchemaValue} from '@huoyoupu/contracts';
+import {openapiDocument,parseSchema,type SchemaValue} from '@huoyoupu/contracts';
 import {AppError} from '../../lib/errors.js';
 export type ReportQuery=SchemaValue<'ReportQuery'>;
 export interface Period {start:string;end:string}
@@ -27,10 +27,18 @@ function instant(value:string):string{
 }
 function period(start:string,end:string):Period{
  const result={start:instant(start),end:instant(end)};
- if(result.start>result.end)unsupported('期间必须满足开始早于结束');return result;
+ if(result.start>result.end)unsupported('期间开始不能晚于结束');return result;
 }
-const groupings:Record<ReportQuery['kind'],string[][]>={sales_summary:[[],['day'],['month']],customer_product_comparison:[['customer','product'],['product']],inventory:[['product','warehouse','batch'],['product','warehouse'],['product']],customer_balances:[['customer']],cash_flow:[[]],inventory_loss:[[]]};
-const filters:Record<ReportQuery['kind'],string[]>={sales_summary:['customerIds','productIds','warehouseIds'],customer_product_comparison:['customerIds','productIds','warehouseIds','decreasesOnly','minDecreaseQuantityBase','minDecreasePercent'],inventory:['productIds','warehouseIds','batchIds'],customer_balances:['customerIds'],cash_flow:['customerIds'],inventory_loss:['productIds','warehouseIds','batchIds']};
+const groupings:Record<ReportQuery['kind'],string[][]>=openapiDocument.components.schemas.ReportQuery['x-allowed-groupings'];
+const salesFilters=['customerIds','productIds','warehouseIds'];
+const inventoryFilters=['productIds','warehouseIds','batchIds'];
+const filters:Record<ReportQuery['kind'],string[]>={
+ sales_summary:salesFilters, sales_ranking:salesFilters,
+ customer_product_comparison:[...salesFilters,'decreasesOnly','minDecreaseQuantityBase','minDecreasePercent'],
+ inventory:inventoryFilters, inventory_loss:inventoryFilters, inventory_movements:inventoryFilters,
+ customer_balances:['customerIds'], cash_flow:['customerIds'], supplier_cash_flow:['supplierIds'],
+ purchase_summary:['supplierIds','productIds','warehouseIds'], price_trend:['productIds','warehouseIds'],
+};
 function monthBoundary(value:string):boolean{const p=shanghaiParts(new Date(value));return p.day===1&&p.hour===0&&p.minute===0&&p.second===0&&p.millisecond===0;}
 function singleMonth(value:Period):boolean{const p=shanghaiParts(new Date(value.start));return monthBoundary(value.start)&&monthBoundary(value.end)&&shanghaiInstant(p.year,p.month+1).toISOString()===value.end;}
 

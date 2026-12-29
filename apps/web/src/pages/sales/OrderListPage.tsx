@@ -1,11 +1,12 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Alert, Button, ConfigProvider, Drawer, Grid, Pagination, Spin, Tabs, message } from 'antd';
+import { Alert, Button, ConfigProvider, Drawer, Dropdown, Grid, Pagination, Spin, Tabs, message } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
-import { PlusOutlined, PrinterOutlined } from '@ant-design/icons';
-import type { OrderLineQuery } from '../../api/types.js';
+import { DownloadOutlined, PlusOutlined, PrinterOutlined } from '@ant-design/icons';
+import type { OrderAdmin, OrderLineQuery } from '../../api/types.js';
 import * as api from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.js';
 import { OrderPrintPreview } from '../printing/OrderPrintPreview.js';
+import { OrderCreatePage } from './OrderCreatePage.js';
 import { OrderDetailPage } from './OrderDetailPage.js';
 import { OrderFilters } from './OrderFilters.js';
 import { OrderResults, type Result } from './OrderResults.js';
@@ -13,7 +14,7 @@ import './order-list.css';
 
 const OrderEditPage = lazy(() => import('./OrderEditPage.js').then(m => ({ default: m.OrderEditPage })));
 type View = Result['view'];
-type Action = { kind: 'edit'; id: string } | { kind: 'print'; id: string; orderIds?: string[]; revisionId?: string };
+type Action = { kind: 'edit'; id: string } | { kind: 'edit-draft'; draft: OrderAdmin } | { kind: 'print'; id: string; orderIds?: string[]; revisionId?: string };
 const firstPage = { page: 1, limit: 20 };
 
 export function OrderListPage({ onNewOrder, printing }: { onNewOrder: () => void; printing?: boolean }) {
@@ -132,6 +133,24 @@ export function OrderListPage({ onNewOrder, printing }: { onNewOrder: () => void
     start({ kind: 'print', id, revisionId });
   }
 
+  const runOrderExport = (exportView: 'summary' | 'lines', format: 'xlsx' | 'csv') => {
+    const activeQuery = result?.view === 'lines' ? filters : { ...filters, product: undefined };
+    void api.exportOrdersFile({
+      format,
+      view: exportView,
+      orderNo: activeQuery.orderNo,
+      customerName: activeQuery.customerName,
+      warehouseName: activeQuery.warehouseName,
+      status: activeQuery.status,
+      printStatus: activeQuery.printStatus,
+      paymentStatus: activeQuery.paymentStatus,
+      product: exportView === 'lines' ? activeQuery.product : undefined,
+      from: activeQuery.from,
+      to: activeQuery.to,
+    }).then(file => api.triggerBrowserDownload(file.blob, file.filename))
+      .catch(e => { void message.error(e instanceof Error ? e.message : '导出销售订单失败'); });
+  };
+
   const batch = <Button type={mobile ? 'primary' : 'default'} icon={<PrinterOutlined aria-hidden />}
     disabled={!selected.length || loading || !!error}
     onClick={() => start({ kind: 'print', id: selected[0]!, orderIds: selected })}>批量打印 ({selected.length})</Button>;
@@ -141,6 +160,20 @@ export function OrderListPage({ onNewOrder, printing }: { onNewOrder: () => void
         <h1>销售订单管理</h1>
         <div className="oc-actions">
           {!lines && !mobile && batch}
+          {isAdmin && (
+            <Dropdown
+              menu={{
+                items: [
+                  { key: 'sum-xlsx', label: '导出订单汇总 (XLSX)', onClick: () => runOrderExport('summary', 'xlsx') },
+                  { key: 'sum-csv', label: '导出订单汇总 (CSV)', onClick: () => runOrderExport('summary', 'csv') },
+                  { key: 'line-xlsx', label: '导出商品明细 (XLSX)', onClick: () => runOrderExport('lines', 'xlsx') },
+                  { key: 'line-csv', label: '导出商品明细 (CSV)', onClick: () => runOrderExport('lines', 'csv') },
+                ],
+              }}
+            >
+              <Button icon={<DownloadOutlined aria-hidden />}>导出</Button>
+            </Dropdown>
+          )}
           {isAdmin && <Button type="primary" icon={<PlusOutlined aria-hidden />} onClick={onNewOrder}>新建订单</Button>}
         </div>
       </header>
@@ -180,9 +213,22 @@ export function OrderListPage({ onNewOrder, printing }: { onNewOrder: () => void
         }
       }}>
       {detail && !action && <OrderDetailPage embedded orderId={detail.id} initialRevisionId={detail.revisionId}
-        onBack={() => setDetail(undefined)} onChanged={changed} onPrintOrder={print} onEditOrder={id => start({ kind: 'edit', id })} />}
+        onBack={() => setDetail(undefined)} onChanged={changed} onPrintOrder={print}
+        onEditOrder={id => start({ kind: 'edit', id })}
+        onEditDraftOrder={draft => start({ kind: 'edit-draft', draft })} />}
     </Drawer>
 
+    {action?.kind === 'edit-draft' && isAdmin && (
+      <OrderCreatePage
+        initialDraftOrder={action.draft}
+        onBack={() => setAction(undefined)}
+        onOrderCreated={id => {
+          setDetail({ id });
+          setAction(undefined);
+          changed();
+        }}
+      />
+    )}
     {action?.kind === 'edit' && isAdmin && <Suspense fallback={<Spin />}>
       <OrderEditPage orderId={action.id} onBack={() => setAction(undefined)}
         onRevisionSuccess={id => { setDetail({ id }); setAction(undefined); changed(); }} />

@@ -32,7 +32,7 @@ export async function getInventory<N extends keyof typeof models>(sql: Sql, name
   return parseSchema(name, result.rows[0].data);
 }
 
-async function insertBatch(context: OperationContext, input: { productId: string; warehouseId: string; sourceKind: 'receipt' | 'stocktake_gain'; sourceLineId: string; receivedAt: Date; unitId: string; multiplier: bigint; inputCost: string; quantityBase: bigint; cost: bigint }): Promise<BatchRow> {
+export async function insertBatch(context: OperationContext, input: { productId: string; warehouseId: string; sourceKind: 'receipt' | 'stocktake_gain'; sourceLineId: string; receivedAt: Date; unitId: string; multiplier: bigint; inputCost: string; quantityBase: bigint; cost: bigint }): Promise<BatchRow> {
   const id = randomUUID();
   const result = await context.client.query<BatchRow>(`INSERT INTO inventory_batches(id,product_id,warehouse_id,source_kind,receipt_line_id,stocktake_line_id,received_at,cost_unit_id,multiplier_snapshot,input_unit_cost,initial_quantity_base,remaining_quantity_base,initial_cost_amount,remaining_cost_amount)
     VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11,$12,$12) RETURNING *`, [id, input.productId, input.warehouseId, input.sourceKind, input.sourceKind === 'receipt' ? input.sourceLineId : null, input.sourceKind === 'stocktake_gain' ? input.sourceLineId : null, input.receivedAt, input.unitId, input.multiplier.toString(), input.inputCost, input.quantityBase.toString(), formatMoney(input.cost)]);

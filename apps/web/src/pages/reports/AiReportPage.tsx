@@ -477,6 +477,11 @@ export function AiReportPage({ onOpenReports, onOpenReportRun, onNavigateToSourc
                         <strong>筛选仓库 ({result.query.filters.warehouseIds.length}):</strong> {result.query.filters.warehouseIds.join(', ')}
                       </div>
                     )}
+                    {result.query.filters?.supplierIds && result.query.filters.supplierIds.length > 0 && (
+                      <div>
+                        <strong>筛选供应商 ({result.query.filters.supplierIds.length}):</strong> {result.query.filters.supplierIds.join(', ')}
+                      </div>
+                    )}
                     {result.query.filters?.decreasesOnly !== undefined && (
                       <div>
                         <strong>仅看下降:</strong> {result.query.filters.decreasesOnly ? '是' : '否'}

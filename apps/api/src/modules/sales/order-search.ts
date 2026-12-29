@@ -17,8 +17,8 @@ type SearchRow = Pick<OrderRow, 'id' | 'order_no' | 'status' | 'customer_id' | '
     snapshot?: SchemaValue<'OrderLinePublic'>; product_code_snapshot?: string | null; returned_quantity_base?: string;
   };
 
-const businessTime = 'COALESCE(o.confirmed_at, o.created_at)';
-const printJoin = `CROSS JOIN LATERAL (${printSummarySql('o.id', 'o.current_revision_id')}) ps`;
+export const businessTime = 'COALESCE(o.confirmed_at, o.created_at)';
+export const printJoin = `CROSS JOIN LATERAL (${printSummarySql('o.id', 'o.current_revision_id')}) ps`;
 
 function pagination(q: Query) {
   const limit = q.limit ?? 50;
@@ -45,7 +45,7 @@ function pagination(q: Query) {
   }
 }
 
-function filters(q: Query, lines: boolean, bind: (value: string) => string) {
+export function filters(q: Query, lines: boolean, bind: (value: string) => string) {
   const order: string[] = [], line: string[] = [];
   const contains = (sql: string, value: string) => `strpos(lower(${sql}),lower(${bind(value)})) > 0`;
   const name = "r.address_snapshot->>'customerName'";

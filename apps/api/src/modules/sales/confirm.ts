@@ -1,5 +1,5 @@
 import type {SchemaValue} from '@huoyoupu/contracts';
-import {getCatalog} from '../catalog/service.js';
+import {verifyAutoPrice} from '../catalog/pricing.js';
 import {prepareSettlement} from '../finance/order-settlement.js';
 import {randomUUID} from 'node:crypto';
 import type {OperationContext} from '../../lib/security.js';
@@ -22,12 +22,17 @@ export async function issueLines(context:OperationContext,orderId:string,revisio
 export async function confirmOrder(context:OperationContext,id:string,expectedVersion:number,finance:FinancePort,settlement?:SchemaValue<'OrderSettlement'>):Promise<Order>{
  const order=await lockOrder(context.client,id,expectedVersion);requireState(order,'draft');
  const current=await getOrder(context.client,id);const header=await orderHeader(context.client,order.current_revision_id);
- // Delivery details are the user's selection. The customer's own phone is frozen at confirmation.
- header.customerPhone=(await getCatalog(context.client,'Customer',header.customerId)).phone||null;
+ // Hold the customer status stable through posting. Keep the draft's chosen delivery details.
+ const {rows:[customer]}=await context.client.query<{active:boolean;phone:string}>(
+  'SELECT active,phone FROM customers WHERE id=$1 FOR SHARE',[header.customerId]);
+ if(!customer)fail('NOT_FOUND','客户不存在',404);
+ if(!customer.active)fail('RELATED_RECORD_CONFLICT','停用客户不能用于新增交易');
+ header.customerPhone=customer.phone||null;
  header.issuerName=context.actor.loginName;
  const previous=await loadLines(context.client,order.current_revision_id);if(!previous.length)fail('ORDER_STATE_CONFLICT','空订单不能确认');
  const lines:PreparedLine[]=[];for(const line of previous)lines.push(await prepareLine(context.client,line.input,line.dto.id));
  await finance.lockAccounts(context.client,[header.customerId]);
+ for(const line of lines)await verifyAutoPrice(context.client,header.customerId,line.input);
  const settle=settlement ? await prepareSettlement(context,header.customerId,id,current.totalAmount,settlement) : undefined;
  const revisionId=randomUUID();await issueLines(context,id,revisionId,lines);
  const totals=calculate(lines,header.discountAmount,header.roundOffAmount);

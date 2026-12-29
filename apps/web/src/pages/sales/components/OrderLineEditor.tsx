@@ -1,11 +1,16 @@
 import React, { useState } from 'react';
-import type { Warehouse, Batch, CalculatedLine } from '../../../api/types.js';
+import type { Warehouse, Batch, CalculatedLine, PriceHistoryRecord } from '../../../api/types.js';
 import {
   type PickerLineItem,
+  computeTargetBaseQuantity,
+  getLineMultiplier,
+  trimTrailingZerosPrice,
   validateQuantityInput,
   updateBatchAllocation,
   switchAllocationMode,
+  QUOTE_SOURCE_LABELS,
 } from './batchPickerLogic.js';
+import { PriceDetailsPanel } from './PriceDetailsPanel.js';
 import * as api from '../../../api/client.js';
 import { useAuth } from '../../../context/AuthContext.js';
 import {
@@ -41,15 +46,58 @@ export function OrderLineEditor({
 }: OrderLineEditorProps) {
   const { isAdmin } = useAuth();
   const [expanded, setExpanded] = useState(false);
+  const [historyVisible, setHistoryVisible] = useState(false);
   const [batches, setBatches] = useState<Batch[]>([]);
   const [loadingBatches, setLoadingBatches] = useState(false);
 
   const currentUnit = line.units.find(u => u.id === line.unitId) || line.units[0];
-  const multiplier = currentUnit?.multiplierBase || 1;
-  const targetBaseQty = line.quantity * multiplier;
+  const baseUnitName = line.units.find(u => u.id === line.baseUnitId)?.name || '基础单位';
+  const multiplier = getLineMultiplier(line);
+  const targetBaseQty = computeTargetBaseQuantity(line) ?? 0;
   const allocatedBaseQty = line.batchSelections.reduce((acc, b) => acc + b.quantityBase, 0);
   const isShortage = line.allocationMode === 'manual' && allocatedBaseQty < targetBaseQty;
   const isOverAllocated = line.allocationMode === 'manual' && allocatedBaseQty > targetBaseQty;
+
+  const handleSelectHistoryPrice = (record: PriceHistoryRecord) => {
+    onChange({
+      ...line,
+      unitPrice: trimTrailingZerosPrice(record.unitPrice),
+      priceEdited: true,
+      pricePatched: true,
+      priceOrigin: 'manual',
+      priceVersion: undefined,
+      priceSource: record.source === 'legacy' ? '沿用旧单价' : '沿用历史价',
+      priceConflict: undefined,
+    });
+  };
+
+  const handleKeepManualPrice = () => {
+    onChange({
+      ...line,
+      priceEdited: true,
+      pricePatched: true,
+      priceOrigin: line.priceOrigin === 'gift' ? 'gift' : 'manual',
+      priceVersion: undefined,
+      priceSource: line.priceOrigin === 'gift' ? '手工赠品' : '保留手工价',
+      priceConflict: undefined,
+    });
+  };
+
+  const handleUseNewQuote = () => {
+    const q = line.priceConflict?.quote;
+    if (!q || q.status !== 'quoted') return;
+    onChange({
+      ...line,
+      unitPrice: trimTrailingZerosPrice(q.unitPrice),
+      priceEdited: false,
+      pricePatched: true,
+      priceOrigin: 'auto',
+      priceVersion: q.priceVersion,
+      priceQuote: q,
+      priceSource: QUOTE_SOURCE_LABELS[q.source] ?? q.source,
+      priceConflict: undefined,
+    });
+  };
 
   const loadBatches = async () => {
     if (batches.length > 0) return;
@@ -78,11 +126,25 @@ export function OrderLineEditor({
   };
 
   const handleQuantityChange = (valStr: string) => {
-    const { quantity, quantityError } = validateQuantityInput(valStr);
+    const { quantity, quantityBase, quantityError } = validateQuantityInput(valStr, multiplier);
     onChange({
       ...line,
       quantity,
       quantityRaw: valStr,
+      quantityBase,
+      quantityError,
+    });
+  };
+
+  const handleUnitChange = (nextUnitId: string) => {
+    const nextUnit = line.units.find(u => u.id === nextUnitId);
+    const nextMult = nextUnit?.multiplierBase || 1;
+    const { quantity, quantityBase, quantityError } = validateQuantityInput(line.quantityRaw, nextMult);
+    onChange({
+      ...line,
+      unitId: nextUnitId,
+      quantity,
+      quantityBase,
       quantityError,
     });
   };
@@ -171,7 +233,7 @@ export function OrderLineEditor({
             <select
               className="select"
               value={line.unitId}
-              onChange={e => onChange({ ...line, unitId: e.target.value })}
+              onChange={e => handleUnitChange(e.target.value)}
               style={{ fontSize: '12px', height: '30px', padding: '4px 6px' }}
             >
               {line.units.map(u => (
@@ -191,6 +253,7 @@ export function OrderLineEditor({
             <div>
               <input
                 type="text"
+                inputMode="decimal"
                 className="input tabular-nums"
                 value={line.quantityRaw}
                 onChange={e => handleQuantityChange(e.target.value)}
@@ -201,6 +264,11 @@ export function OrderLineEditor({
                   borderColor: line.quantityError ? 'var(--danger)' : undefined,
                 }}
               />
+              {!line.quantityError && multiplier > 1 && targetBaseQty > 0 && (
+                <span style={{ fontSize: '10px', color: 'var(--text-subtle)', display: 'block', marginTop: '2px' }}>
+                  1{currentUnit?.name}={multiplier}{baseUnitName} · 共{targetBaseQty}{baseUnitName}
+                </span>
+              )}
               {line.quantityError && (
                 <span style={{ fontSize: '10px', color: 'var(--danger)', display: 'block', marginTop: '2px' }}>
                   {line.quantityError}
@@ -225,6 +293,7 @@ export function OrderLineEditor({
             <div>
               <input
                 type="text"
+                inputMode="decimal"
                 className="input tabular-nums"
                 value={line.unitPrice}
                 placeholder={line.priceNote ? '沿用原价' : '0.00'}
@@ -232,13 +301,17 @@ export function OrderLineEditor({
                   ...line,
                   unitPrice: e.target.value,
                   priceEdited: e.target.value.trim() !== '',
-                  priceSource: e.target.value.trim() !== '' ? '手动修改' : undefined,
+                  pricePatched: true,
+                  priceOrigin: e.target.value.trim() !== '' ? 'manual' : undefined,
+                  priceVersion: undefined,
+                  priceSource: e.target.value.trim() !== '' ? '手工改价' : undefined,
+                  priceConflict: undefined,
                 })}
                 style={{ fontSize: '12px', height: '30px', padding: '4px 6px' }}
               />
-              {line.priceNote && (
+              {(line.priceSource || line.priceNote) && (
                 <div style={{ fontSize: '10px', color: 'var(--text-subtle)', marginTop: '2px', lineHeight: '1.2' }}>
-                  {line.priceNote}
+                  {line.priceSource || line.priceNote}
                 </div>
               )}
             </div>
@@ -372,7 +445,7 @@ export function OrderLineEditor({
               <select
                 className="select"
                 value={line.unitId}
-                onChange={e => onChange({ ...line, unitId: e.target.value })}
+                onChange={e => handleUnitChange(e.target.value)}
                 style={{ fontSize: '12px', height: '30px', padding: '4px 6px', width: '100%' }}
               >
                 {line.units.map(u => (
@@ -392,6 +465,7 @@ export function OrderLineEditor({
               <div>
                 <input
                   type="text"
+                  inputMode="decimal"
                   className="input tabular-nums"
                   style={{
                     height: '30px',
@@ -403,6 +477,11 @@ export function OrderLineEditor({
                   value={line.quantityRaw}
                   onChange={e => handleQuantityChange(e.target.value)}
                 />
+                {!line.quantityError && multiplier > 1 && targetBaseQty > 0 && (
+                  <span style={{ fontSize: '10px', color: 'var(--text-subtle)', display: 'block', marginTop: '2px' }}>
+                    每{currentUnit?.name}{multiplier}{baseUnitName} · 合计{targetBaseQty}{baseUnitName}
+                  </span>
+                )}
                 {line.quantityError && (
                   <span style={{ fontSize: '10px', color: 'var(--danger)', display: 'block', marginTop: '2px' }}>
                     {line.quantityError}
@@ -427,6 +506,7 @@ export function OrderLineEditor({
               <div>
                 <input
                   type="text"
+                  inputMode="decimal"
                   className="input tabular-nums"
                   style={{ height: '30px', fontSize: '12px', width: '100%' }}
                   value={line.unitPrice}
@@ -436,14 +516,43 @@ export function OrderLineEditor({
                     ...line,
                     unitPrice: e.target.value,
                     priceEdited: e.target.value.trim() !== '',
-                    priceSource: e.target.value.trim() !== '' ? '手动修改' : undefined,
+                    pricePatched: true,
+                    priceOrigin: e.target.value.trim() !== '' ? 'manual' : undefined,
+                    priceVersion: undefined,
+                    priceSource: e.target.value.trim() !== '' ? '手工改价' : undefined,
+                    priceConflict: undefined,
                   })}
                 />
-                {line.priceNote && (
-                  <div style={{ fontSize: '10px', color: 'var(--text-subtle)', marginTop: '2px', lineHeight: '1.2' }}>
-                    {line.priceNote}
-                  </div>
-                )}
+                <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '2px', fontSize: '10px', color: 'var(--text-subtle)' }}>
+                  <span>{line.priceSource || line.priceNote}</span>
+                  {line.priceOrigin !== 'gift' && (
+                    <button
+                      type="button"
+                      style={{ color: 'var(--accent)', fontSize: '10px' }}
+                      onClick={() => onChange({
+                        ...line,
+                        unitPrice: '0.00',
+                        priceEdited: true,
+                        pricePatched: true,
+                        priceOrigin: 'gift',
+                        priceVersion: undefined,
+                        priceSource: '手工赠品',
+                        priceConflict: undefined,
+                      })}
+                    >
+                      赠品
+                    </button>
+                  )}
+                  {((line.priceQuote?.recent?.length ?? 0) > 0 || (line.priceQuote?.candidates?.length ?? 0) > 0) && (
+                    <button
+                      type="button"
+                      style={{ color: 'var(--accent)', fontSize: '10px' }}
+                      onClick={() => setHistoryVisible(v => !v)}
+                    >
+                      {historyVisible ? '收起历史' : '历史'}
+                    </button>
+                  )}
+                </div>
               </div>
             )}
           </div>
@@ -461,6 +570,18 @@ export function OrderLineEditor({
           </div>
         </div>
       </div>
+
+      {!detailsOnly && (line.priceConflict || line.priceQuote?.status === 'selection_required' || historyVisible) && (
+        <div style={{ padding: '0 12px 10px' }}>
+          <PriceDetailsPanel
+            line={line}
+            showHistory={historyVisible}
+            onSelectHistoryPrice={handleSelectHistoryPrice}
+            onKeepManualPrice={handleKeepManualPrice}
+            onUseNewQuote={handleUseNewQuote}
+          />
+        </div>
+      )}
 
       </>}
       {/* Expandable Configuration Drawer (Allocation & Remark) */}
@@ -553,6 +674,7 @@ export function OrderLineEditor({
                             <span style={{ color: 'var(--text-subtle)', fontSize: '11px' }}>分配量:</span>
                             <input
                               type="text"
+                              aria-label={`批次 ${b.id.slice(0, 8)} 分配量`}
                               disabled={readOnly}
                               className="input tabular-nums"
                               style={{

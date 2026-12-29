@@ -433,10 +433,14 @@ describe('12.3/12.4 order write-flow boundaries on an isolated PG+HTTP fixture',
       assert.equal(confirmedDetail.entry.response.status, 'confirmed');
 
       const creates = entries(recorder, '/api/v1/orders');
-      assert.equal(creates[0]!.key, creates[1]!.key, 'Retried create must reuse the same key');
-      assert.deepEqual(creates[0]!.body, creates[1]!.body, 'Retried create must reuse the identical body');
+      assert.equal(creates.length, 1, 'Lost confirm response retry must create draft exactly once');
+      const patches = recorder.filter(
+        entry => entry.method === 'PATCH' && /^\/api\/v1\/orders\/[^/]+$/.test(entry.path)
+      );
+      assert.equal(patches.length, 0, 'Lost confirm response retry must not PATCH unchanged draft again');
       const confirms = recorder.filter(entry => entry.method === 'POST' && /^\/api\/v1\/orders\/[^/]+\/confirm$/.test(entry.path));
       assert.equal(confirms.length, 2, 'Retry must re-send the confirm request');
+      assert.equal(confirms[0]!.path, confirms[1]!.path, 'Retried confirm must target the same order path');
       assert.equal(confirms[0]!.key, confirms[1]!.key, 'Retried confirm must reuse the same idempotency key');
       assert.deepEqual(confirms[0]!.body, confirms[1]!.body, 'Retried confirm must reuse the identical body');
 

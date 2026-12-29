@@ -25,12 +25,30 @@ export async function lockAccounts(client: PoolClient, customerIds: readonly str
   }
 }
 export async function availableSources(sql: Sql, customerId: string) {
-  const result = await sql.query<{id: string; amount_signed: string; available: string}>(`SELECT e.id,e.amount_signed,
-    -e.amount_signed-COALESCE((SELECT SUM(CASE WHEN a.kind='allocate' THEN a.amount ELSE -a.amount END) FROM settlement_allocations a WHERE a.source_ledger_entry_id=e.id),0) AS available
-    FROM customer_ledger_entries e WHERE e.customer_id=$1 AND e.kind IN ('receipt','opening') AND e.amount_signed<0
-      AND NOT EXISTS (SELECT 1 FROM customer_ledger_entries r WHERE r.reverses_id=e.id)
-    ORDER BY e.effective_at,e.recorded_at,e.id`, [customerId]);
-  return result.rows.map(row => ({id: row.id, available: signed(row.available)}));
+  const result = await sql.query<{id: string; source_item: string | null; available: string}>(`
+    SELECT e.id, i.id AS source_item,
+      COALESCE(-i.amount, r.credit_limit, -e.amount_signed) - COALESCE((
+        SELECT SUM(CASE WHEN a.kind='allocate' THEN a.amount ELSE -a.amount END)
+        FROM settlement_allocations a WHERE a.source_ledger_entry_id=e.id
+          AND a.source_opening_item_id IS NOT DISTINCT FROM i.id),0) AS available
+    FROM customer_ledger_entries e
+    LEFT JOIN opening_balances b ON b.ledger_entry_id=e.id AND b.itemized
+    LEFT JOIN customer_opening_items i ON i.opening_id=b.id AND i.amount<0
+    LEFT JOIN independent_returns r ON r.ledger_entry_id=e.id
+    WHERE e.customer_id=$1 AND NOT EXISTS (SELECT 1 FROM customer_ledger_entries x WHERE x.reverses_id=e.id)
+      AND (i.id IS NOT NULL OR r.credit_limit>0 OR (b.id IS NULL AND e.kind IN ('receipt','opening') AND e.amount_signed<0))
+    ORDER BY e.effective_at,e.recorded_at,e.id,i.business_date,i.id`, [customerId]);
+  return result.rows.map(row => ({id:row.id, sourceItemId:row.source_item, available:signed(row.available)}));
+}
+export function allocationDto(row: Record<string,unknown>): components['schemas']['AllocationReadCash'] {
+  return {
+    id:String(row.id), sourceEntryId:String(row.source_ledger_entry_id),
+    orderId:row.target_order_id as string | null, refundId:row.target_refund_id as string | null,
+    kind:row.kind as 'allocate' | 'release', amount:String(row.amount),
+    ...(row.target_opening_item_id ? {openingItemId:String(row.target_opening_item_id)} : {}),
+    ...(row.source_opening_item_id ? {sourceOpeningItemId:String(row.source_opening_item_id)} : {}),
+    ...(row.reverses_allocation_id ? {reversesAllocationId:String(row.reverses_allocation_id)} : {})
+  };
 }
 export async function readBalance(sql: Sql, customerId: string): Promise<components['schemas']['CustomerBalance']> {
   await assertCustomer(sql, customerId);
@@ -59,9 +77,9 @@ export async function orderDebt(sql: Sql, orderId: string, customerId: string): 
   const amount = signed(row.amount);
   return amount > 0n ? amount : 0n;
 }
-export interface ActiveAllocation {id: string; source_ledger_entry_id: string; target_order_id: string | null; target_refund_id: string | null; remaining: string}
+export interface ActiveAllocation {id: string; source_ledger_entry_id: string; target_order_id: string | null; target_refund_id: string | null; target_opening_item_id: string | null; source_opening_item_id: string | null; remaining: string}
 export async function activeAllocations(sql: Sql, customerId: string): Promise<ActiveAllocation[]> {
-  return (await sql.query<ActiveAllocation>(`SELECT a.id,a.source_ledger_entry_id,a.target_order_id,a.target_refund_id,
+  return (await sql.query<ActiveAllocation>(`SELECT a.id,a.source_ledger_entry_id,a.target_order_id,a.target_refund_id,a.target_opening_item_id,a.source_opening_item_id,
       a.amount-COALESCE((SELECT SUM(r.amount) FROM settlement_allocations r WHERE r.reverses_allocation_id=a.id),0) AS remaining
     FROM settlement_allocations a WHERE a.customer_id=$1 AND a.kind='allocate'
       AND a.amount>COALESCE((SELECT SUM(r.amount) FROM settlement_allocations r WHERE r.reverses_allocation_id=a.id),0)
@@ -70,8 +88,8 @@ export async function activeAllocations(sql: Sql, customerId: string): Promise<A
 export async function releaseAllocation(client: PoolClient, customerId: string, operationId: string, allocation: ActiveAllocation, amount: bigint): Promise<void> {
   if (amount <= 0n || amount > signed(allocation.remaining)) throw new AppError('RELATED_RECORD_CONFLICT', 409, '核销释放超过原来源');
   await client.query(`INSERT INTO settlement_allocations
-    (id,customer_id,source_ledger_entry_id,target_order_id,target_refund_id,kind,amount,reverses_allocation_id,operation_id)
-    VALUES ($1,$2,$3,$4,$5,'release',$6,$7,$8)`, [randomUUID(), customerId, allocation.source_ledger_entry_id, allocation.target_order_id, allocation.target_refund_id, formatMoney(amount), allocation.id, operationId]);
+    (id,customer_id,source_ledger_entry_id,target_order_id,target_refund_id,kind,amount,reverses_allocation_id,operation_id,target_opening_item_id,source_opening_item_id)
+    VALUES ($1,$2,$3,$4,$5,'release',$6,$7,$8,$9,$10)`, [randomUUID(), customerId, allocation.source_ledger_entry_id, allocation.target_order_id, allocation.target_refund_id, formatMoney(amount), allocation.id, operationId, allocation.target_opening_item_id, allocation.source_opening_item_id]);
 }
 export async function reconcileCustomer(client: PoolClient, customerId: string, operationId: string, affectedOrderId?: string): Promise<void> {
   const allocations = await activeAllocations(client, customerId);

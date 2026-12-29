@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { parseSchema, type SchemaName, type SchemaValue } from '@huoyoupu/contracts';
+import { legacySales } from './legacy-pricing.js';
 import { AppError } from '../../lib/errors.js';
 import { generateMnemonic, normalizeMnemonicOverride } from './mnemonic.js';
 
@@ -46,17 +47,25 @@ function mapped(input: object, columns: Record<string, string>): Record<string, 
   return Object.fromEntries(Object.entries(input).filter(([key]) => columns[key]).map(([key, value]) => [columns[key]!, typeof value === 'string' && ['name', 'address', 'contactName'].includes(key) ? nonempty(value, key) : value]));
 }
 
+async function insertUnit(client: PoolClient, productId: string, id: string, unit: SchemaValue<'UnitCreate'>): Promise<void> {
+  await client.query(`INSERT INTO product_units(id,product_id,name,multiplier_base,default_sale_price,
+    default_receipt_cost,default_sale_price_set,wholesale_price,key_account_price)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`, [id, productId, nonempty(unit.name, '单位名'), unit.multiplierBase,
+    unit.defaultSalePrice ?? '0', unit.defaultReceiptCost ?? null, unit.defaultSalePrice != null,
+    unit.wholesalePrice ?? null, unit.keyAccountPrice ?? null]);
+}
+
 export async function createProduct(client: PoolClient, input: ProductCreate): Promise<SchemaValue<'Product'>> {
   const productId = randomUUID(); const baseUnitId = randomUUID();
   const name = nonempty(input.name, '商品名'); const generated = generateMnemonic(name); const override = mnemonicOverride(input.mnemonicCodeOverride);
   const units = [{ ...input.baseUnit, multiplierBase: 1 }, ...(input.units ?? [])];
   const unitNames = units.map(unit => nonempty(unit.name, '单位名'));
   if (new Set(unitNames).size !== unitNames.length) fail('INVALID_REQUEST', 400, '商品内单位名称不能重复');
-  await client.query('INSERT INTO products(id,code,name,specification,brand,generated_mnemonic,mnemonic_override,effective_mnemonic,base_unit_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)', [productId, nonempty(input.code, '编码'), name, input.specification ?? '', input.brand ?? '', generated, override, override ?? generated, baseUnitId]);
+  await client.query('INSERT INTO products(id,code,name,specification,brand,generated_mnemonic,mnemonic_override,effective_mnemonic,base_unit_id,category) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)', [productId, nonempty(input.code, '编码'), name, input.specification ?? '', input.brand ?? '', generated, override, override ?? generated, baseUnitId, input.category?.trim() ?? '']);
   const unitIds = new Map<string, string>();
   for (const [index, unit] of units.entries()) {
     const id = index === 0 ? baseUnitId : randomUUID(); unitIds.set(unitNames[index]!, id);
-    await client.query('INSERT INTO product_units(id,product_id,name,multiplier_base,default_sale_price,default_receipt_cost) VALUES($1,$2,$3,$4,$5,$6)', [id, productId, unitNames[index], unit.multiplierBase, unit.defaultSalePrice, unit.defaultReceiptCost ?? null]);
+    await insertUnit(client, productId, id, unit);
   }
   for (const barcode of input.barcodes ?? []) {
     const unitId = unitIds.get(barcode.unitName.trim()); if (!unitId) fail('INVALID_REQUEST', 400, '条码引用了不存在的单位名称');
@@ -67,7 +76,7 @@ export async function createProduct(client: PoolClient, input: ProductCreate): P
 
 export async function patchProduct(client: PoolClient, productId: string, input: SchemaValue<'ProductPatch'>): Promise<SchemaValue<'Product'>> {
   changes(input); const before = await lock(client, 'products', productId, input.expectedVersion);
-  const fields = mapped(input, { name: 'name', specification: 'specification', brand: 'brand', active: 'active' });
+  const fields = mapped(input, { name: 'name', specification: 'specification', category: 'category', brand: 'brand', active: 'active' });
   if (input.name !== undefined && nonempty(input.name, '商品名') !== before.name) {
     const generated = generateMnemonic(input.name); const override = mnemonicOverride(input.mnemonicCodeOverride);
     Object.assign(fields, { generated_mnemonic: generated, mnemonic_override: override, effective_mnemonic: override ?? generated });
@@ -81,7 +90,7 @@ export async function patchProduct(client: PoolClient, productId: string, input:
 export async function createUnit(client: PoolClient, productId: string, input: SchemaValue<'UnitCreate'>): Promise<SchemaValue<'Unit'>> {
   await lock(client, 'products', productId);
   const id = randomUUID();
-  await client.query('INSERT INTO product_units(id,product_id,name,multiplier_base,default_sale_price,default_receipt_cost) VALUES($1,$2,$3,$4,$5,$6)', [id, productId, nonempty(input.name, '单位名'), input.multiplierBase, input.defaultSalePrice, input.defaultReceiptCost ?? null]);
+  await insertUnit(client, productId, id, input);
   await client.query('UPDATE products SET version=version+1,updated_at=now() WHERE id=$1', [productId]);
   return getCatalog(client, 'Unit', id);
 }
@@ -110,7 +119,13 @@ export async function patchUnit(client: PoolClient, productId: string, unitId: s
   if (input.multiplierBase !== undefined && input.multiplierBase !== Number(before.multiplier_base)) {
     if (product.base_unit_id === unitId || await unitHasTransactions(client, unitId)) fail('UNIT_REFERENCED', 422, '基础单位或已有交易的换算倍率不能更改');
   }
-  await update(client, 'product_units', unitId, mapped(input, { name: 'name', multiplierBase: 'multiplier_base', defaultSalePrice: 'default_sale_price', defaultReceiptCost: 'default_receipt_cost', active: 'active' }));
+  const fields = mapped(input, { name: 'name', multiplierBase: 'multiplier_base', defaultReceiptCost: 'default_receipt_cost',
+    wholesalePrice: 'wholesale_price', keyAccountPrice: 'key_account_price', active: 'active' });
+  if (input.defaultSalePrice !== undefined) {
+    fields.default_sale_price = input.defaultSalePrice ?? '0';
+    fields.default_sale_price_set = input.defaultSalePrice !== null;
+  }
+  await update(client, 'product_units', unitId, fields);
   await client.query('UPDATE products SET version=version+1,updated_at=now() WHERE id=$1', [productId]);
   return getCatalog(client, 'Unit', unitId);
 }
@@ -126,12 +141,12 @@ export async function replaceBarcodes(client: PoolClient, productId: string, inp
 
 export async function createCustomer(client: PoolClient, input: SchemaValue<'CustomerInput'>): Promise<SchemaValue<'Customer'>> {
   const id = randomUUID();
-  await client.query('INSERT INTO customers(id,code,name,contact_name,phone,notes) VALUES($1,$2,$3,$4,$5,$6)', [id, nonempty(input.code, '客户编码'), nonempty(input.name, '客户名'), input.contactName ?? '', input.phone ?? '', input.notes ?? '']);
+  await client.query('INSERT INTO customers(id,code,name,contact_name,phone,notes,price_tier) VALUES($1,$2,$3,$4,$5,$6,$7)', [id, nonempty(input.code, '客户编码'), nonempty(input.name, '客户名'), input.contactName ?? '', input.phone ?? '', input.notes ?? '', input.priceTier ?? 'retail']);
   return getCatalog(client, 'Customer', id);
 }
 export async function patchCustomer(client: PoolClient, id: string, input: SchemaValue<'CustomerPatch'>): Promise<SchemaValue<'Customer'>> {
   changes(input); await lock(client, 'customers', id, input.expectedVersion);
-  await update(client, 'customers', id, mapped(input, { name: 'name', contactName: 'contact_name', phone: 'phone', notes: 'notes', active: 'active' }));
+  await update(client, 'customers', id, mapped(input, { name: 'name', contactName: 'contact_name', phone: 'phone', notes: 'notes', priceTier: 'price_tier', active: 'active' }));
   return getCatalog(client, 'Customer', id);
 }
 async function clearDefault(client: PoolClient, customerId: string, exceptId: string): Promise<void> {
@@ -201,20 +216,7 @@ export async function deletePriceRule(client: PoolClient, customerId: string, pr
   await client.query('DELETE FROM customer_price_rules WHERE customer_id=$1 AND product_id=$2 AND unit_id=$3', [customerId, productId, unitId]);
 }
 
-export interface HistoricalPrice {
-  unitPrice: string; sourceOrderId: string; sourceRevisionId: string; sourceLineId: string; sourceConfirmedAt: string; sourceNetAmount: string;
-}
-export type HistoricalPriceLookup = (sql: Sql, customerId: string, productId: string, unitId: string) => Promise<HistoricalPrice | undefined>;
-/** The history provider is mandatory; absence of sales integration must not silently become "no history". */
-export async function quoteCustomerPrice(sql: Sql, customerId: string, productId: string, unitId: string, history: HistoricalPriceLookup): Promise<SchemaValue<'PriceQuote'>> {
-  await getCatalog(sql, 'Customer', customerId);
-  const unit = await getCatalog(sql, 'Unit', unitId);
-  if (unit.productId !== productId) fail('NOT_FOUND', 404, '单位不属于该商品');
-  const previous = await history(sql, customerId, productId, unitId);
-  if (previous) return parseSchema('PriceQuote', { ...previous, source: 'history' });
-  const rule = await sql.query<{ unit_price: string }>('SELECT unit_price FROM customer_price_rules WHERE customer_id=$1 AND product_id=$2 AND unit_id=$3', [customerId, productId, unitId]);
-  return parseSchema('PriceQuote', { unitPrice: rule.rows[0]?.unit_price ?? unit.defaultSalePrice, source: rule.rows[0] ? 'customer_rule' : 'default', sourceOrderId: null, sourceRevisionId: null, sourceLineId: null, sourceConfirmedAt: null, sourceNetAmount: null });
-}
+export { quoteCustomerPrice, type HistoricalPriceLookup } from './pricing.js';
 
 export interface ListOptions { cursor?: string; limit?: number; q?: string; includeInactive?: boolean;
   warehouseId?: string; inStockOnly?: boolean; historyCustomerId?: string; barcode?: string; activeOnly?: boolean;
@@ -246,14 +248,17 @@ export async function listCatalog(sql: Sql, kind: 'Product' | 'Customer' | 'Ware
     FROM products p JOIN catalog_products v ON v.id=p.id
     LEFT JOIN stock_balances s ON s.product_id=p.id AND s.warehouse_id=$6
     WHERE ($1::uuid IS NULL OR p.id>$1::uuid) AND ($2::boolean OR p.active)
-    AND ($3='' OR p.name ILIKE $4 OR p.code ILIKE $4 OR p.effective_mnemonic ILIKE $4 OR p.specification ILIKE $4
+    AND ($3='' OR p.name ILIKE $4 OR p.code ILIKE $4 OR p.effective_mnemonic ILIKE $4 OR p.specification ILIKE $4 OR p.category ILIKE $4
       OR EXISTS(SELECT 1 FROM product_barcodes b WHERE b.product_id=p.id AND b.barcode_value ILIKE $4))
     AND (NOT $7::boolean OR s.quantity_base>0)
     AND ($8::uuid IS NULL OR EXISTS(
       SELECT 1 FROM sales_orders o JOIN revision_lines l ON l.revision_id=o.current_revision_id
       WHERE o.customer_id=$8 AND o.status='confirmed' AND l.product_id=p.id
-        AND l.kind<>'return_history' AND l.quantity_base>l.returned_quantity_base))
-    AND ($9::text IS NULL OR EXISTS(SELECT 1 FROM product_barcodes b WHERE b.product_id=p.id AND b.barcode_value=$9))
+        AND l.kind<>'return_history' AND l.quantity_base>l.returned_quantity_base)
+      OR EXISTS(SELECT 1 FROM (${legacySales}) old WHERE old.customer_id=$8 AND old.product_id=p.id))
+    AND ($9::text IS NULL OR EXISTS(
+      SELECT 1 FROM product_barcodes b JOIN product_units u ON u.id=b.unit_id AND u.product_id=b.product_id
+      WHERE b.product_id=p.id AND b.barcode_value=$9 AND ($2::boolean OR u.active)))
     ORDER BY p.id LIMIT $5`, [after ?? null, options.includeInactive ?? false, options.q ?? '', query, limit + 1,
       warehouseId ?? null, !!inStockOnly, historyCustomerId ?? null, barcode ?? null]);
   else if (kind === 'Customer') {

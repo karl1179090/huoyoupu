@@ -1,8 +1,7 @@
 import type {SchemaValue} from '@huoyoupu/contracts';
 export {listOrders, listOrderLines} from './order-search.js';
-import {roundHalfUp} from '@huoyoupu/money';
 import type {HistoricalPriceLookup} from '../catalog/service.js';
-import {cents,fail,getOrder,isDraftOperation,timestamp,type Sql} from './model.js';
+import {fail,getOrder,isDraftOperation,timestamp,type Sql} from './model.js';
 
 function cursor(value:string|undefined,scope:string):string|undefined{
  if(!value)return;try{const parsed:unknown=JSON.parse(Buffer.from(value,'base64url').toString());if(!Array.isArray(parsed)||parsed.length!==2||parsed[0]!==scope||typeof parsed[1]!=='string'||!/^[0-9a-f-]{36}$/i.test(parsed[1]))throw new Error();return parsed[1];}catch{return fail('INVALID_REQUEST','分页游标无效或条件已变化',400);}
@@ -14,10 +13,26 @@ export async function listRevisions(sql:Sql,id:string,options:{cursor?:string;li
  const items=result.rows.slice(0,limit).map(row=>({revisionId:row.id as string,revisionNo:Number(row.revision_no),createdAt:timestamp(row.created_at),changeReason:row.change_reason as string,createdBy:row.created_by as string,isDraftRevision:isDraftOperation(row.operation_kind),isCurrent:row.id===order.revisionId}));
  return{items,nextCursor:result.rows.length>limit?encode(scope,items.at(-1)!.revisionId):null,asOf:new Date().toISOString()};
 }
-export const historicalPrice:HistoricalPriceLookup=async(sql,customerId,productId,unitId)=>{
- const result=await sql.query(`SELECT o.id AS order_id,o.confirmed_at,r.id AS revision_id,l.* FROM sales_orders o JOIN order_revisions r ON r.id=o.current_revision_id JOIN revision_lines l ON l.revision_id=r.id WHERE o.customer_id=$1 AND o.status='confirmed' AND l.product_id=$2 AND l.unit_id=$3 AND l.kind<>'return_history' AND l.quantity_base>l.returned_quantity_base ORDER BY o.confirmed_at DESC,o.id DESC,l.position DESC,l.id DESC LIMIT 1`,[customerId,productId,unitId]);
- const row=result.rows[0];if(!row)return;
- const net=cents(row.net_amount)-cents(row.returned_net_amount);const q=BigInt(row.quantity_base)-BigInt(row.returned_quantity_base);
- const micros=roundHalfUp(net*BigInt(row.multiplier_snapshot)*10_000n,q);
- return{unitPrice:`${micros/1_000_000n}.${(micros%1_000_000n).toString().padStart(6,'0')}`,sourceOrderId:row.order_id,sourceRevisionId:row.revision_id,sourceLineId:row.line_id,sourceConfirmedAt:timestamp(row.confirmed_at),sourceNetAmount:(net/100n).toString()+'.'+(net%100n).toString().padStart(2,'0')};
+/** Compute rounded micro-yuan with integer division before taking the ten newest usable rows. */
+export const historicalPrice: HistoricalPriceLookup = async (sql, customerId, productId, unitId) => {
+  const result = await sql.query(`
+    WITH eligible AS (
+      SELECT o.id AS order_id,o.order_no,o.confirmed_at,o.current_revision_id,l.line_id,l.id,l.position,
+        l.net_amount-l.returned_net_amount AS net,l.quantity_base-l.returned_quantity_base AS qty,l.multiplier_snapshot
+      FROM sales_orders o JOIN revision_lines l ON l.revision_id=o.current_revision_id
+      WHERE o.customer_id=$1 AND o.status='confirmed' AND l.product_id=$2 AND l.unit_id=$3
+        AND l.kind<>'return_history' AND l.quantity_base>l.returned_quantity_base
+        AND l.unit_price>0 AND l.net_amount>l.returned_net_amount
+    ), priced AS (
+      SELECT *,div(net*multiplier_snapshot*2000000+qty,2::numeric*qty) AS micros FROM eligible
+    )
+    SELECT *, (micros*0.000001)::numeric(20,6)::text AS price,
+      (confirmed_at AT TIME ZONE 'Asia/Shanghai')::date::text AS business_date
+    FROM priced WHERE micros BETWEEN 1 AND 99999999999999999999
+    ORDER BY confirmed_at DESC,order_id DESC,position DESC,id DESC LIMIT 10`, [customerId, productId, unitId]);
+  return result.rows.map(row => ({
+    source: 'history', unitPrice: row.price, sourceOrderId: row.order_id, sourceOrderNo: row.order_no,
+    sourceRevisionId: row.current_revision_id, sourceLineId: row.line_id, sourceDate: row.business_date,
+    sourcePrecision: 'instant', sourceConfirmedAt: timestamp(row.confirmed_at), sourceNetAmount: row.net,
+  }));
 };

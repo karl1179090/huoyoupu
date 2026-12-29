@@ -1,0 +1,137 @@
+.purchase-page {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  max-width: 100%;
+}
+.purchase-page .order-bottom-summary-text {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.purchase-header h1 {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--text-main);
+}
+.purchase-header p {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.purchase-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.purchase-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 12px;
+}
+.purchase-form-grid label {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  margin-bottom: 4px;
+  color: var(--text-main);
+}
+.purchase-filter-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 10px;
+  align-items: center;
+}
+.purchase-fee-row {
+  padding: 10px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface-subtle);
+}
+.purchase-fee-controls {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr 1.6fr auto 1.3fr auto;
+  gap: 8px;
+  align-items: center;
+}
+.purchase-settlement-box {
+  background: #f3f7fd;
+}
+.purchase-summary-grid,
+.purchase-balance-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+  align-items: end;
+}
+.purchase-summary-grid > div > span,
+.purchase-balance-grid > div > span {
+  display: block;
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-bottom: 2px;
+}
+.purchase-summary-grid > div > strong,
+.purchase-balance-grid > div > strong {
+  font-size: 16px;
+}
+.purchase-balance-grid {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-light);
+}
+.purchase-print-sheet {
+  padding: 8px;
+  font-size: 12px;
+}
+.purchase-print-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+}
+.purchase-print-header h2 {
+  font-size: 18px;
+  font-weight: 700;
+}
+.purchase-print-meta {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 16px;
+  margin-bottom: 10px;
+}
+.purchase-print-fees {
+  margin-top: 10px;
+  padding: 6px 10px;
+  background: #f8fafc;
+  border-radius: 4px;
+}
+.purchase-print-summary {
+  margin-top: 10px;
+  display: flex;
+  justify-content: flex-end;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+@media (max-width: 768px) {
+  .purchase-fee-controls {
+    grid-template-columns: 1fr;
+  }
+  .purchase-print-meta {
+    grid-template-columns: 1fr;
+  }
+  .purchase-page .ant-tabs-nav-list {
+    flex-wrap: wrap;
+    transform: none !important;
+  }
+  .purchase-page .ant-tabs-nav-operations {
+    display: none !important;
+  }
+  .purchase-page .ant-tabs-tab {
+    margin-left: 0 !important;
+    margin-right: 14px !important;
+    padding: 8px 0 !important;
+  }
+}

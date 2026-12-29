@@ -1,10 +1,16 @@
-import type { CustomerBalance, Product, Schemas } from '../../../api/types.js';
+import type { CustomerBalance, CustomerPriceTier, PriceQuote, Product, Schemas } from '../../../api/types.js';
 import * as api from '../../../api/client.js';
 import { normalizeMoneyInput } from './moneyInput.js';
-import type { PickerLineItem } from './batchPickerLogic.js';
+import { QUOTE_SOURCE_LABELS, trimTrailingZerosPrice, type PickerLineItem } from './batchPickerLogic.js';
 
 export type Settlement = Schemas['OrderSettlement'];
 export const emptyPayment = { receipt: '', credit: '', method: 'cash' as Settlement['method'] };
+
+export const PRICE_TIER_LABELS: Record<CustomerPriceTier, string> = {
+  retail: '零售',
+  wholesale: '批发',
+  key_account: '大客户',
+};
 
 const cents = (amount: string) => BigInt(amount.replace('.', '') || '0');
 const money = (value: bigint) => String(value / 100n) + '.' + String(value % 100n).padStart(2, '0');
@@ -39,17 +45,34 @@ export function stockText(item: Pick<PickerLineItem, 'units' | 'stockQuantityBas
     String(item.stockQuantityBase) + (item.units.find(u => u.id === item.baseUnitId)?.name ?? '');
 }
 
+export function quoteToLineFields(q: PriceQuote): Pick<
+  PickerLineItem,
+  'unitPrice' | 'priceSource' | 'priceOrigin' | 'priceVersion' | 'priceQuote' | 'priceConflict'
+> {
+  const unitPrice = q.status === 'quoted' && q.unitPrice ? trimTrailingZerosPrice(q.unitPrice) : '';
+  return {
+    unitPrice,
+    priceSource: QUOTE_SOURCE_LABELS[q.source] ?? q.source,
+    priceOrigin: q.status === 'quoted' ? 'auto' : undefined,
+    priceVersion: q.priceVersion,
+    priceQuote: q,
+    priceConflict: undefined,
+  };
+}
+
 export async function priceFor(customerId: string, productId: string, unitId: string) {
   const q = await api.getCustomerPriceQuote(customerId, { productId, unitId });
-  return { unitPrice: q.unitPrice.replace(/(\.\d{2}\d*?)0+$/, '$1'), priceSource: q.source === 'history' ? '历史成交价' : q.source === 'customer_rule' ? '专属价' : '默认价' };
+  return quoteToLineFields(q);
 }
 
 export async function quickLine(product: Product, warehouseId: string, customerId: string, barcode?: string): Promise<PickerLineItem> {
   const unitId = barcode ? product.barcodes.find(b => b.value === barcode)?.unitId : product.baseUnitId;
   if (!unitId || !product.units.some(u => u.id === unitId && u.active)) throw new Error('销售单位不可用，请检查商品资料');
+  const unit = product.units.find(u => u.id === unitId)!;
   return {
     clientLineId: api.generateIdempotencyKey(), productId: product.id, productName: product.name,
     specification: product.specification, warehouseId, unitId, quantity: 1, quantityRaw: '1',
+    quantityBase: unit.multiplierBase,
     allocationMode: 'auto', batchSelections: [], units: product.units.filter(u => u.active),
     baseUnitId: product.baseUnitId, stockQuantityBase: product.stockQuantityBase,
     ...await priceFor(customerId, product.id, unitId),

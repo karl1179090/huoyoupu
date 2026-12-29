@@ -2,6 +2,7 @@ import type {
   LineAddCommand,
   LineSetCommand,
   LineRemoveCommand,
+  PackageQuantity,
 } from '../../api/types.js';
 
 /**
@@ -24,15 +25,18 @@ export interface RevisionLineState {
   productId: string;
   warehouseId: string;
   unitId: string;
-  quantity: number;
+  quantity: PackageQuantity;
   unitPrice: string;
   priceEdited?: boolean;
+  pricePatched?: boolean;
+  priceOrigin?: 'auto' | 'manual' | 'gift' | 'import';
+  priceVersion?: string;
   allocationMode: 'auto' | 'manual';
   batchSelections: { batchId: string; quantityBase: number }[];
   remark?: string;
   returnedQuantityBase?: number;
   /** Loaded quantity; absent means "same as current". */
-  initialQuantity?: number;
+  initialQuantity?: PackageQuantity;
   initialUnitId?: string;
   initialWarehouseId?: string;
   initialRemark?: string;
@@ -89,6 +93,8 @@ export function buildLineChanges(lines: readonly RevisionLineState[]): LineChang
           unitId: l.unitId,
           quantity: l.quantity,
           unitPrice: l.unitPrice,
+          priceOrigin: l.priceOrigin,
+          priceVersion: l.priceOrigin === 'auto' ? l.priceVersion : undefined,
           allocationMode: l.allocationMode,
           batchSelections: l.allocationMode === 'manual' ? l.batchSelections : undefined,
           remark: l.remark,
@@ -103,10 +109,11 @@ export function buildLineChanges(lines: readonly RevisionLineState[]): LineChang
     const quantityChanged = l.initialQuantity !== undefined && l.quantity !== l.initialQuantity;
     const unitChanged = l.initialUnitId !== undefined && l.unitId !== l.initialUnitId;
     const warehouseChanged = l.initialWarehouseId !== undefined && l.warehouseId !== l.initialWarehouseId;
-    const priceChanged = Boolean(l.priceEdited && l.unitPrice.trim() !== '');
+    const priceChanged = Boolean((l.pricePatched ?? l.priceEdited) && l.unitPrice.trim() !== '');
     const remarkChanged = (l.remark ?? '') !== (l.initialRemark ?? '');
     const modeChanged = l.initialAllocationMode !== undefined && l.allocationMode !== l.initialAllocationMode;
     const manualAllocation = l.allocationMode === 'manual' && l.batchSelections.length > 0;
+    const provenanceExplicit = Boolean(l.priceOrigin && priceChanged);
 
     if (
       !quantityChanged &&
@@ -115,7 +122,8 @@ export function buildLineChanges(lines: readonly RevisionLineState[]): LineChang
       !priceChanged &&
       !remarkChanged &&
       !modeChanged &&
-      !manualAllocation
+      !manualAllocation &&
+      !provenanceExplicit
     ) {
       // Untouched line: emit nothing so pricingBasis and split amounts survive.
       continue;
@@ -124,13 +132,19 @@ export function buildLineChanges(lines: readonly RevisionLineState[]): LineChang
     const command: LineSetCommand = { op: 'set', lineId: l.originalLineId };
 
     if (quantityChanged || unitChanged) {
-      command.quantity = returned > 0 ? l.quantity + returned : l.quantity;
+      command.quantity = returned > 0 ? Number(l.quantity) + returned : l.quantity;
     }
     if (unitChanged || (returned > 0 && (quantityChanged || priceChanged))) {
       command.unitId = l.unitId;
     }
     if (priceChanged) {
       command.unitPrice = l.unitPrice;
+      if (l.priceOrigin) {
+        command.priceOrigin = l.priceOrigin;
+        if (l.priceOrigin === 'auto' && l.priceVersion) {
+          command.priceVersion = l.priceVersion;
+        }
+      }
     }
     if (warehouseChanged) {
       command.warehouseId = l.warehouseId;

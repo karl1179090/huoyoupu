@@ -4,7 +4,11 @@
 
 ## 数据与金额
 
-`003_inventory.sql` 创建 receipts、receipt_lines、inventory_batches、stock_balances、stock_movements、stocktakes、stocktake_lines、inventory_loss_entries 和查询投影视图。来源行唯一、批次来源恰选一个、商品单位归属由复合外键保障。数量、倍率、版本在安全整数范围，批次余量与金额非负；空批次不残留成本。已确认库存流水与损益只能追加。
+`003_inventory.sql` 创建 receipts、receipt_lines、inventory_batches、stock_balances、stock_movements、stocktakes、stocktake_lines、inventory_loss_entries 和查询投影视图。来源行唯一、批次来源恰选一个、商品单位归属由复合外键保障。基础量、倍率、版本在安全整数范围，批次余量与金额非负；空批次不残留成本。已确认库存流水与损益只能追加。
+
+`013_package_quantities.sql` 将入库原量和销售版本原量改为无固定小数位的 `numeric`，避免数据库在整除校验前舍入。采购单按 [包装数量规则](sales-transactions.md#包装数量与自动报价) 入库，`inventory_receipt_data` 中整数保留数值，非整数以去尾零十进制字符串返回。期初入库、实盘、批次分配和库存流水仍使用整数。期初可按整数包装数登记，转换后以基础量记账。
+
+`POST /api/v1/receipts` 仅接受 `kind: "opening"`。旧 `purchase` 请求返回 HTTP 409 和 `RELATED_RECORD_CONFLICT`，请通过采购单确认接口同时生成入库、批次和供应商应付。旧采购入库仍可查询。一个采购单可按仓库生成多张入库单，`015_purchase.sql` 以采购单与仓库、操作与仓库两组唯一约束防止重复入库。
 
 数据库的 bigint/numeric 在服务内以字符串读取、BigInt运算。实际输入单位成本保留六位和原倍率；入库总成本以分按half-up确定。分批销售按批次剩余数量与剩余成本分配本次实际成本，剩余分子/分母保留尾差；最后出清承接余额。不预先把基础单位成本舍入为两位单价。每次恢复使用原消耗金额或已经持久化的释放/退货成本来源，不能读取当前参考进价。分、倍率及成本函数来自 `@huoyoupu/money`。
 
@@ -16,7 +20,7 @@
 
 - `lockStockBalances(client, keys)`：归一化UUID、去重、按商品/仓库排序建立零余额锚点并锁定。先取得本次全部锚点，再锁任何批次；其他路径不得交错按明细临时加锁。
 - `rebuildStockBalances(client, keys)`：先锁选定锚点及批次，仅在批次合计和不可变流水合计完全一致时重建汇总并增加版本；两份依据冲突则拒绝。测试实际破坏汇总后验证重建。该修复函数供受控维护调用，不新增公开业务路由。
-- `issueInventory(context, {sourceId, lines})`：同一来源订单已由调用方锁定；逐行提供逻辑行标识、商品、仓库、正整数基础数量、auto/manual和可选手选批次。先合并同商品仓库总需求检查，再分配。手选必须完整覆盖且不得重复，不能自动跨仓。批次锁按稳定id，实际选择按FIFO。返回 `{id,lineId,productId,warehouseId,batchId,quantityBase,costAmount,inputUnitCost,multiplierBase,issueSequence}`；调用者同事务写sale_allocations及商业内容版本。`id`对应原消耗流水的source_line_id，不能另造替代来源。
+- `issueInventory(context, {sourceId, sourceKind, lines})`：来源默认 `sale_issue`，采购退回使用 `purchase_return`。同一来源订单已由调用方锁定；逐行提供逻辑行标识、商品、仓库、正整数基础数量、auto/manual和可选手选批次。先合并同商品仓库总需求检查，再分配。手选必须完整覆盖且不得重复，不能自动跨仓。批次锁按稳定id，实际选择按FIFO。返回 `{id,lineId,productId,warehouseId,batchId,quantityBase,costAmount,inputUnitCost,multiplierBase,issueSequence}`；销售调用者同事务写sale_allocations及商业内容版本。`id`对应原消耗流水的source_line_id，不能另造替代来源。
 - `selectReleaseSources(sources, quantity)`：按原issueSequence倒序选择。调用者必须只提供扣除已释放、已确认退货占用后的可用量；本函数不代替订单/退货的商业来源核对。
 - `restoreInventory(context, {sourceKind,sourceId,selections})`：只接受order_revision_release / return_restock / order_void。selections含allocationId、quantityBase及可选costAmount。通过原sale_issue负流水查原仓原批，累计恢复不得超过原数量和原成本，最后一次必须承接剩余原金额；source/effect唯一约束防止事件重复。底层仍锁全部相关锚点及批次。
 

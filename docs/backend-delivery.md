@@ -1,8 +1,10 @@
 # 后端交付索引
 
+商品包装定价、采购与应付、旧单往来、表格传输和年度迁移见[五项变更验收记录](verification/five-changes/README.md)。数据库增量迁移覆盖 013 至 021，旧迁移校验值保留。
+
 归档入口（2026-11-13）：`build-web-inventory-v1` 已归档；[任务快照](../openspec/changes/archive/2026-11-13-build-web-inventory-v1/tasks.md)、[当前业务规格](../openspec/specs/)、[活接口说明](contracts/api-contract.md)、[活机器契约](contracts/api-contract.openapi.json)。下文保留各次交付检查当时的状态与边界，不作为当前完成度结论。
 
-当前变更为build-web-inventory-v1。2026-11-10后端冻结检查不包含前端；2026-11-11已按用户指令由Antigravity Gemini3.8FlashHigh开始apps/web重设计与实现，当前尚未验收。新工作区入口见 [工作区运行说明](workspace-development.md)。本文不宣称页面、生产容器或公网HTTPS已完成；任务历史快照见[归档任务清单](../openspec/changes/archive/2026-11-13-build-web-inventory-v1/tasks.md)，各次验收状态以相应独立报告为准。
+以下为 build-web-inventory-v1 交付时的记录。2026-11-10后端冻结检查不包含前端；2026-11-11已按用户指令由Antigravity Gemini3.8FlashHigh开始apps/web重设计与实现，当前尚未验收。新工作区入口见 [工作区运行说明](workspace-development.md)。本文不宣称页面、生产容器或公网HTTPS已完成；任务历史快照见[归档任务清单](../openspec/changes/archive/2026-11-13-build-web-inventory-v1/tasks.md)，各次验收状态以相应独立报告为准。
 
 ## 工程与模块
 

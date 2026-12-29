@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fc from 'fast-check';
-import {allocateDiscount, allocateFromSource, returnFromSource, parseMoney, parseUnitPrice, formatMoney, toBaseQuantity, amountForBaseQuantity, MAX_CENTS, MAX_PRICE_MICROS, quantity, sumQuantities, type AmountSource} from '../src/index.js';
+import {allocateDiscount, allocateFromSource, returnFromSource, parseMoney, parseUnitPrice, formatMoney, toBaseQuantity, normalizePackageQuantity, sumPackageQuantities, amountForBaseQuantity, MAX_CENTS, MAX_PRICE_MICROS, quantity, sumQuantities, type AmountSource} from '../src/index.js';
 
 const sum = (values: readonly bigint[]) => values.reduce((a, b) => a + b, 0n);
 function source(q: bigint, amount: bigint): AmountSource { return {quantity: q, amount, allocatedQuantity: 0n, allocatedAmount: 0n}; }
@@ -79,4 +79,26 @@ test('property: discounts sum exactly, respect line capacity and stable input or
     allocated.forEach((value, index) => assert.ok(value >= 0n && value <= lines[index]!));
     assert.deepEqual(allocateDiscount(lines, discount), allocated);
   }), {numRuns: 1000, seed: 1010});
+});
+
+test('decimal packages normalize and convert only to whole safe base quantities', () => {
+  assert.equal(toBaseQuantity('0.1', 10), 1n);
+  assert.equal(toBaseQuantity('0.3', 10n), 3n);
+  assert.equal(toBaseQuantity('2.500', 12), 30n);
+  assert.equal(toBaseQuantity('4503599627370495.5', 2), BigInt(Number.MAX_SAFE_INTEGER));
+  assert.equal(toBaseQuantity('0.' + (5n ** 52n).toString().padStart(52, '0'), 2n ** 52n), 1n);
+  assert.equal(normalizePackageQuantity('2.500'), '2.5');
+  assert.equal(normalizePackageQuantity('2.000'), 2);
+  assert.equal(normalizePackageQuantity('2'), 2);
+  for (const input of ['0','0.00','01.5','.5','1.','1e0','-1','+1',' 1','', '1.' + '0'.repeat(53),
+    '9007199254740991.1','4503599627370496',0.5,Number.MAX_SAFE_INTEGER + 1]) assert.throws(() => toBaseQuantity(input, 2));
+  for (const [input, multiplier] of [['0.01',10],['1.5',3],['2.35',1],['0.5',0],['0.5',2 ** 53]] as const)
+    assert.throws(() => toBaseQuantity(input, multiplier));
+  assert.equal(amountForBaseQuantity(parseUnitPrice('32'), 12n, toBaseQuantity('2.5',12)), 8000n);
+  assert.equal(amountForBaseQuantity(parseUnitPrice('0.01'), 12n, toBaseQuantity('2.5',12)), 3n);
+  assert.equal(amountForBaseQuantity(parseUnitPrice('0.009999'), 12n, toBaseQuantity('2.5',12)), 2n);
+  assert.equal(sumPackageQuantities(['0.1','0.2',2,'2.500']), '4.8');
+  assert.equal(sumPackageQuantities(['0.5','0.500']), '1');
+  assert.equal(sumPackageQuantities([Number.MAX_SAFE_INTEGER, '0.5']), '9007199254740991.5');
+  assert.equal(sumPackageQuantities([]), '0');
 });

@@ -14,7 +14,7 @@ test('inventory HTTP validates real roles, exact contracts, idempotency, atomic 
     assert.equal(productResponse.statusCode, 201, productResponse.body); const product = parseSchema('Product', productResponse.json());
     const warehouseResponse = await f.app.inject({ method: 'POST', url: '/api/v1/warehouses', headers: writeHeaders(admin), payload: { code: 'INV-W1', name: '测试仓库' } });
     assert.equal(warehouseResponse.statusCode, 201); const warehouse = parseSchema('Warehouse', warehouseResponse.json());
-    const receiptInput = { kind: 'purchase', warehouseId: warehouse.id, receivedAt: '2026-01-01T00:00:00+08:00', lines: [{ productId: product.id, unitId: product.baseUnitId, quantity: 5, unitCost: '1.123456' }] };
+    const receiptInput = { kind: 'opening', warehouseId: warehouse.id, receivedAt: '2026-01-01T00:00:00+08:00', lines: [{ productId: product.id, unitId: product.baseUnitId, quantity: 5, unitCost: '1.123456' }] };
     const key = randomUUID();
     const receiptResponse = await f.app.inject({ method: 'POST', url: '/api/v1/receipts', headers: writeHeaders(admin, key), payload: receiptInput });
     assert.equal(receiptResponse.statusCode, 201, receiptResponse.body); const receipt = parseSchema('Receipt', receiptResponse.json());
@@ -38,7 +38,7 @@ test('inventory HTTP validates real roles, exact contracts, idempotency, atomic 
     });
     await t.test('lists honor filters, strict query keys, boolean decoding and cursor bounds', async () => {
       const headers = { cookie: admin.cookie };
-      for (const [url, schema] of [[`/api/v1/receipts?warehouseId=${warehouse.id}&kind=purchase&limit=1`, 'ReceiptPage'], [`/api/v1/inventory/batches?productId=${product.id}&positiveOnly=false`, 'BatchPage'], [`/api/v1/inventory/balances?warehouseId=${warehouse.id}`, 'StockBalancePage'], [`/api/v1/inventory/movements?batchId=${batchId}&from=2026-01-01T00%3A00%3A00Z&to=2999-01-01T00%3A00%3A00Z`, 'StockMovementPage']] as const) {
+      for (const [url, schema] of [[`/api/v1/receipts?warehouseId=${warehouse.id}&kind=opening&limit=1`, 'ReceiptPage'], [`/api/v1/inventory/batches?productId=${product.id}&positiveOnly=false`, 'BatchPage'], [`/api/v1/inventory/balances?warehouseId=${warehouse.id}`, 'StockBalancePage'], [`/api/v1/inventory/movements?batchId=${batchId}&from=2026-01-01T00%3A00%3A00Z&to=2999-01-01T00%3A00%3A00Z`, 'StockMovementPage']] as const) {
         const result = await f.app.inject({ url, headers }); assert.equal(result.statusCode, 200, result.body); assert.equal(parseSchema(schema, result.json()).items.length, 1);
       }
       assert.equal((await f.app.inject({ url: '/api/v1/inventory/batches?sql=select', headers })).statusCode, 400);

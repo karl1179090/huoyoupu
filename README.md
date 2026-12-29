@@ -35,9 +35,13 @@
 | 能力 | 说明 | 规格 |
 | --- | --- | --- |
 | 账号与权限 | 管理员 / 员工两角色；员工只能看订单与打印，服务端直接剥离成本、毛利与进货价 | [spec](openspec/specs/access-control/spec.md) |
-| 商品与单位 | 商品、条码、整数单位换算；`500ml酱油 → 500mljy` 拼音助记码检索 | [spec](openspec/specs/product-catalog/spec.md) |
-| 客户与价格 | 一个客户多个配送地址；成交价按"最近有效成交价 → 客户专属价 → 默认售价"回填并注明来源 | [spec](openspec/specs/customers-pricing/spec.md) |
+| 商品与单位 | 分类、条码、按包装独立定价，小数包装精确换算为整数基础量。`500ml酱油 → 500mljy` 拼音助记码检索 | [spec](openspec/specs/product-catalog/spec.md) |
+| 客户与价格 | 多配送地址。依次核对本系统成交、已核实旧成交、专属价、等级价、单位零售价，缺价时手工确认 | [spec](openspec/specs/customers-pricing/spec.md) |
 | 分仓批次库存 | 按商品 + 仓库 + 批次记录余量与实际成本；FIFO 自动消耗，支持手选、补录入库、独立盘点损益 | [spec](openspec/specs/inventory-batches/spec.md) |
+| 采购与应付 | 供应商报价、分仓入库、运费分摊、预付款、退供、退款和月结 | [采购说明](docs/purchase.md) |
+| 历史业务 | 查阅、复制、打印旧单，按切换时点承接往来与退货，跨期报表标注可计算范围 | [历史说明](docs/legacy-documents.md) |
+| 日常表格 | CSV 和 XLSX 预检、商品整批新增、销售逐单确认、普通留档与按筛选导出 | [表格说明](docs/transfer.md) |
+| 旧系统接管 | 年度文件核对、试算、审批、维护期发布和恢复核验 | [迁移手册](docs/legacy-migration.md) |
 | 销售开单 | 同一会话多选商品，逐行配置仓库 / 单位 / 数量 / 单价 / 批次方式；草稿可另存，确认即记账；支持改单、作废、整单优惠与抹零 | [spec](openspec/specs/sales-orders/spec.md) |
 | 销售退货 | 按原订单明细部分退货，按原仓原批原成本回补；退货确认、实际返库、实际退款三者分开记录 | [spec](openspec/specs/sales-returns/spec.md) |
 | 往来与结算 | 客户欠款与可用余额分离；支持分次收款、一单分次、一笔结多单、余额抵扣与月结对账 | [spec](openspec/specs/customer-settlements/spec.md) |
@@ -59,9 +63,9 @@ packages/database/  node-postgres + Drizzle schema、checksum 迁移、隔离测
 packages/money/     bigint 分 / 百万分之一元、单位换算、比例分摊与尾差
 ```
 
-模块化单体：`apps/api/src/modules/` 下按 `auth / catalog / inventory / sales / finance / reporting / printing / ai` 划分，各模块导出注册函数，由 API 单一入口装配。所有写入经同一 `withOperation` 通道，携带幂等键、事务、来源审计与结果缓存。
+模块化单体：`apps/api/src/modules/` 下按 `auth / catalog / inventory / sales / purchase / finance / legacy / transfer / reporting / printing / ai` 划分，各模块导出注册函数，由 API 单一入口装配。所有写入经同一 `withOperation` 通道，携带幂等键、事务、来源审计与结果缓存。
 
-**精度约定**：金额为 `bigint` 分（`numeric(20,2)`），单价为百万分之一元（`numeric(20,6)`），数量与倍率是安全整数。比例分摊用整数有理数做 half-up，末批承接全部余分——"10 元 / 24 瓶"逐瓶售卖再逐瓶退回，金额与成本都能精确回到 1000 分。
+**精度约定**：金额为 `bigint` 分（`numeric(20,2)`），单价为百万分之一元（`numeric(20,6)`），基础量与倍率是安全整数，非整数包装量用十进制字符串传输。比例分摊用整数有理数做 half-up，末批承接全部余分——"10 元 / 24 瓶"逐瓶售卖再逐瓶退回，金额与成本都能精确回到 1000 分。
 
 **契约驱动**：`docs/contracts/api-contract.openapi.json` 是唯一的机器契约活源，`packages/contracts` 由它生成类型与校验器。前后端都只依据这份契约，不互相猜字段。
 
@@ -112,6 +116,7 @@ npm run dev:web                                                      # 终端 2
 | `npm run test:unit` | 纯逻辑测试（不需要数据库） |
 | `npm run test:db` | 真实 PostgreSQL 测试，自建临时集群，不触碰任何开发库 |
 | `npm run build` | 依次构建 contracts → money → database → api → web |
+| `npm run legacy:migrate -- --help` | 查看年度迁移工具参数，正式切换须另行授权 |
 | `npm run dev:fixture` / `dev:api` / `dev:web` | 本地开发入口 |
 
 ---
@@ -151,14 +156,7 @@ npm run dev:web                                                      # 终端 2
 
 ## 项目状态
 
-核心功能与十项能力规格已实现并归档，53 条业务要求各自带有可测试场景。仓库当前的实际验证结果：
-
-- `npm run typecheck` 通过（五个 workspace，严格模式含 `noUncheckedIndexedAccess`、`exactOptionalPropertyTypes`）
-- `npm run test:unit` 37/37 通过
-- `npm run test:db` 114/114 通过（真实 PostgreSQL 18，临时隔离集群）
-- `npm run build` 通过，前端产物约 663 KB（gzip 162 KB）
-- 契约生成一致性检查通过（153 个 schema、79 个 operation）
-- `openspec validate --specs --strict` 通过（10 项能力，53 条要求）
+商品定价、采购、历史业务、表格传输及年度迁移的接口说明、演练和回归结果见[五项变更验收记录](docs/verification/five-changes/README.md)。开发与测试使用合成数据，正式迁移前请先阅读[接管操作手册](docs/legacy-migration.md)。
 
 尚未完成或需要真实环境的事项：公网域名与 ACME 证书签发、真实 Linux 生产宿主上的发布、物理打印机的实纸输出。这些不能由本地或隔离环境的结果替代。
 

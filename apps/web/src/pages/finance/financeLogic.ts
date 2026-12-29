@@ -116,8 +116,29 @@ export interface MoneyValidationResult {
 }
 
 export interface AllocationDraft {
+  targetType?: 'order' | 'opening_item';
   orderId: string;
+  openingItemId?: string;
+  expectedVersion?: number;
   amount: string;
+}
+
+export function toPaymentAllocations(
+  allocations: AllocationDraft[],
+  normalizeValue: (raw: string) => string
+) {
+  return allocations.map(a =>
+    a.targetType === 'opening_item' && a.openingItemId
+      ? {
+          openingItemId: a.openingItemId,
+          expectedVersion: a.expectedVersion ?? 1,
+          amount: normalizeValue(a.amount),
+        }
+      : {
+          orderId: a.orderId,
+          amount: normalizeValue(a.amount),
+        }
+  );
 }
 
 export interface AllocationsValidationResult {
@@ -219,20 +240,23 @@ export function validateAllocations(
   const totalCents = moneyToCentsBigInt(cashCheck.value!);
   let totalAllocatedCents = 0n;
   const lineErrors: Record<number, string> = {};
-  const seenOrderIds = new Set<string>();
+  const seenTargetKeys = new Set<string>();
 
   for (let i = 0; i < allocations.length; i++) {
     const alloc = allocations[i];
     if (!alloc) continue;
-    if (!alloc.orderId.trim()) {
-      lineErrors[i] = '必须选择关联订单';
+    const isOpening = alloc.targetType === 'opening_item';
+    const rawTargetId = (isOpening ? alloc.openingItemId : alloc.orderId) || '';
+    if (!rawTargetId.trim()) {
+      lineErrors[i] = isOpening ? '必须选择期初分项' : '必须选择关联订单';
       continue;
     }
-    if (seenOrderIds.has(alloc.orderId)) {
-      lineErrors[i] = '订单不可重复分配';
+    const targetKey = `${isOpening ? 'opening' : 'order'}:${rawTargetId}`;
+    if (seenTargetKeys.has(targetKey)) {
+      lineErrors[i] = isOpening ? '期初分项不可重复分配' : '订单不可重复分配';
       continue;
     }
-    seenOrderIds.add(alloc.orderId);
+    seenTargetKeys.add(targetKey);
 
     const check = validateMoney(alloc.amount);
     if (!check.valid) {
@@ -350,6 +374,12 @@ export function parseLedgerKind(kind: string): { label: string; badgeClass: stri
 
     case 'void_reversal':
       return { label: '作废订单冲销', badgeClass: 'badge-danger', isCredit: true };
+
+    case 'independent_return':
+      return { label: '独立 / 旧单退货', badgeClass: 'badge-danger', isCredit: true };
+
+    case 'opening_item':
+      return { label: '期初分项核定', badgeClass: 'badge-default', isCredit: false };
 
     default:
       return { label: kind, badgeClass: 'badge-default', isCredit: false };

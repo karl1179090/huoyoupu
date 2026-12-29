@@ -19,6 +19,9 @@ import {
 export type PageId =
   | 'order-create'
   | 'orders'
+  | 'purchases'
+  | 'printing'
+  | 'legacy'
   | 'products'
   | 'inventory'
   | 'receipt-create'
@@ -28,9 +31,9 @@ export type PageId =
   | 'finance'
   | 'cash-events'
   | 'statements'
+  | 'transfer'
   | 'reports'
   | 'ai-reports'
-  | 'printing'
   | 'settings-company'
   | 'settings-users';
 
@@ -48,11 +51,14 @@ export function AppLayout({ activePage, onNavigate, children }: AppLayoutProps) 
   const navItems = [
     { id: 'order-create' as PageId, label: '销售开单', icon: CartIcon, adminOnly: true },
     { id: 'orders' as PageId, label: '订单管理', icon: ClipboardIcon, publicAccess: true },
+    { id: 'purchases' as PageId, label: '采购管理', icon: ClipboardIcon, adminOnly: true },
     { id: 'printing' as PageId, label: '打印单据', icon: PrinterIcon, publicAccess: true },
+    { id: 'legacy' as PageId, label: '历史业务', icon: ClipboardIcon, publicAccess: true },
     { id: 'products' as PageId, label: '商品资料', icon: BoxIcon, adminOnly: true },
     { id: 'inventory' as PageId, label: '库存与批次', icon: WarehouseIcon, adminOnly: true },
     { id: 'customers' as PageId, label: '客户与价格', icon: UsersIcon, adminOnly: true },
     { id: 'finance' as PageId, label: '往来与结算', icon: DollarIcon, adminOnly: true },
+    { id: 'transfer' as PageId, label: '表格导入', icon: ClipboardIcon, adminOnly: true },
     { id: 'reports' as PageId, label: '经营报表', icon: ChartIcon, adminOnly: true },
     { id: 'ai-reports' as PageId, label: 'AI 智能统计', icon: SparklesIcon, adminOnly: true },
     { id: 'settings-company' as PageId, label: '系统设置', icon: SettingsIcon, adminOnly: true },

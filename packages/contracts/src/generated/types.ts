@@ -339,7 +339,7 @@ export interface paths {
         /** 入库列表 */
         get: operations["listReceipts"];
         put?: never;
-        /** 确认采购或期初入库 */
+        /** 期初入库，原采购写请求须迁移至 /purchases */
         post: operations["confirmReceipt"];
         delete?: never;
         options?: never;
@@ -1147,6 +1147,752 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/products/{productId}/packaging-candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询商品包装候选和核准映射 */
+        get: operations["listPackagingCandidates"];
+        put?: never;
+        /** 登记原始规格和待核对包装 */
+        post: operations["createPackagingCandidate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/products/{productId}/packaging-candidates/{candidateId}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 核准规格与指定单位版本的对应关系 */
+        post: operations["approvePackagingCandidate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/suppliers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查找供应商 */
+        get: operations["listSuppliers"];
+        put?: never;
+        /** 新建供应商 */
+        post: operations["createSupplier"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/suppliers/{supplierId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 供应商详情 */
+        get: operations["getSupplier"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** 修改或停用供应商 */
+        patch: operations["updateSupplier"];
+        trace?: never;
+    };
+    "/suppliers/{supplierId}/purchase-quote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 按采购单位报价 */
+        get: operations["getPurchaseQuote"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/purchases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询采购单 */
+        get: operations["listPurchases"];
+        put?: never;
+        /** 创建采购草稿 */
+        post: operations["createPurchase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/purchases/{purchaseId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 采购详情及打印快照 */
+        get: operations["getPurchase"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** 更新采购草稿 */
+        patch: operations["updatePurchase"];
+        trace?: never;
+    };
+    "/purchases/{purchaseId}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 确认采购入库和应付 */
+        post: operations["confirmPurchase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/purchases/{purchaseId}/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 重新取价并复制采购草稿 */
+        post: operations["copyPurchase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/purchases/{purchaseId}/returns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 按采购单退回 */
+        post: operations["returnPurchase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/purchase-returns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询采购退货单 */
+        get: operations["listPurchaseReturns"];
+        put?: never;
+        /** 无原单退供 */
+        post: operations["createPurchaseReturn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/purchase-returns/{returnId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 退货详情及打印快照 */
+        get: operations["getPurchaseReturn"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/suppliers/{supplierId}/balance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 供应商余额 */
+        get: operations["getSupplierBalance"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/suppliers/{supplierId}/unpaid": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 供应商未结项 */
+        get: operations["getSupplierUnpaid"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/suppliers/{supplierId}/ledger": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 供应商往来及核销流水 */
+        get: operations["getSupplierLedger"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/suppliers/{supplierId}/opening": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 登记供应商期初分项 */
+        post: operations["recordSupplierOpening"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/suppliers/{supplierId}/payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 付款或独立预付 */
+        post: operations["recordSupplierPayment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/suppliers/{supplierId}/refunds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 登记已收退款 */
+        post: operations["recordSupplierRefund"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/suppliers/{supplierId}/allocations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 抵扣供应商余额 */
+        post: operations["applySupplierBalance"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/suppliers/{supplierId}/entries/{entryId}/reverse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 冲正供应商资金 */
+        post: operations["reverseSupplierCash"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/suppliers/{supplierId}/statements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 供应商月结快照和打印明细 */
+        get: operations["listSupplierStatements"];
+        put?: never;
+        /** 生成供应商月结 */
+        post: operations["createSupplierStatement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/legacy-documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 按原业务日查找历史凭据 */
+        get: operations["listLegacyDocuments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/legacy-documents/{legacyDocumentId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 历史凭据和原始明细 */
+        get: operations["getLegacyDocument"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/legacy-documents/{legacyDocumentId}/lines/{lineId}/reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 追加历史成交核实依据 */
+        post: operations["reviewLegacyLine"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/legacy-documents/{legacyDocumentId}/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 生成待复核草稿输入 */
+        get: operations["copyLegacyDocument"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/legacy-documents/{legacyDocumentId}/print-data": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 预览历史销售快照 */
+        get: operations["getLegacyPrintData"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/legacy-documents/{legacyDocumentId}/print-jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 历史打印记录 */
+        get: operations["listLegacyPrintJobs"];
+        put?: never;
+        /** 登记历史打印 */
+        post: operations["createLegacyPrintJob"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/legacy-print-jobs/{jobId}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** 历史打印人工确认 */
+        patch: operations["setLegacyPrintStatus"];
+        trace?: never;
+    };
+    "/customers/{customerId}/opening-items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询期初分项及核销轨迹 */
+        get: operations["listCustomerOpeningItems"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/independent-returns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 确认旧单或无原单退货 */
+        post: operations["createIndependentReturn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/independent-returns/{returnId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询独立退货及资金、返库情况 */
+        get: operations["getIndependentReturn"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/independent-returns/{returnId}/dispositions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 登记独立退货返库或不返库 */
+        post: operations["disposeIndependentReturn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/transfer/templates/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 下载指定业务模板 */
+        get: operations["downloadTransferTemplate"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/transfer/imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 管理员按时间倒序恢复导入批次 */
+        get: operations["listTransferImports"];
+        put?: never;
+        /** 上传文件并创建导入预检批次 */
+        post: operations["previewTransferImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/transfer/imports/{batchId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 读取导入批次及条目 */
+        get: operations["getTransferImport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/transfer/imports/{batchId}/commit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 整批提交商品或留档账单 */
+        post: operations["commitTransferImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/transfer/imports/{batchId}/items/{itemId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * 按条目版本保存待确认订单编辑
+         * @description 确认成功前可修正待确认订单的客户。使用当前版本编辑已提交条目时返回 409 ORDER_STATE_CONFLICT。
+         */
+        patch: operations["editTransferOrder"];
+        trace?: never;
+    };
+    "/transfer/imports/{batchId}/items/{itemId}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 按条目版本尝试确认一张销售订单
+         * @description 确认成功时，以最终核对版本的 data.customerId 创建正式销售订单并登记应收。响应的 result.number 为正式单号。
+         */
+        post: operations["confirmTransferOrder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/archived-bills": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 按原单资料查询留档账单 */
+        get: operations["listArchivedBills"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/archived-bills/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询留档账单及可选明细 */
+        get: operations["getArchivedBill"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/products/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 下载当前商品筛选命中的全部商品 */
+        get: operations["exportProducts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orders/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 下载当前销售订单筛选命中的汇总或明细 */
+        get: operations["exportOrders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/archived-bills/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 下载当前留档筛选命中的汇总或明细 */
+        get: operations["exportArchivedBills"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1185,6 +1931,8 @@ export interface components {
             actualVersion?: components["schemas"]["Version"];
             relatedIds?: components["schemas"]["Id"][];
             retryAfterMs?: number;
+            batchId?: components["schemas"]["Id"];
+            issues?: components["schemas"]["SpreadsheetIssue"][];
         };
         ApiError: {
             code: string;
@@ -1232,8 +1980,10 @@ export interface components {
         UnitCreate: {
             name: string;
             multiplierBase: components["schemas"]["PositiveQuantity"];
-            defaultSalePrice: components["schemas"]["UnitPrice"];
+            defaultSalePrice?: components["schemas"]["UnitPrice"] | null;
             defaultReceiptCost?: components["schemas"]["UnitPrice"] | null;
+            wholesalePrice?: components["schemas"]["UnitPrice"] | null;
+            keyAccountPrice?: components["schemas"]["UnitPrice"] | null;
         };
         Unit: {
             id: components["schemas"]["Id"];
@@ -1244,14 +1994,19 @@ export interface components {
             defaultReceiptCost: components["schemas"]["UnitPrice"] | null;
             active: boolean;
             version: components["schemas"]["Version"];
+            wholesalePrice?: components["schemas"]["UnitPrice"] | null;
+            keyAccountPrice?: components["schemas"]["UnitPrice"] | null;
+            defaultSalePriceSet?: boolean;
         };
         UnitPatch: {
             expectedVersion: components["schemas"]["Version"];
             name?: string;
             multiplierBase?: components["schemas"]["PositiveQuantity"];
-            defaultSalePrice?: components["schemas"]["UnitPrice"];
+            defaultSalePrice?: components["schemas"]["UnitPrice"] | null;
             defaultReceiptCost?: components["schemas"]["UnitPrice"] | null;
             active?: boolean;
+            wholesalePrice?: components["schemas"]["UnitPrice"] | null;
+            keyAccountPrice?: components["schemas"]["UnitPrice"] | null;
         };
         Barcode: {
             value: string;
@@ -1265,14 +2020,17 @@ export interface components {
             mnemonicCodeOverride?: string | null;
             baseUnit: {
                 name: string;
-                defaultSalePrice: components["schemas"]["UnitPrice"];
+                defaultSalePrice?: components["schemas"]["UnitPrice"] | null;
                 defaultReceiptCost?: components["schemas"]["UnitPrice"] | null;
+                wholesalePrice?: components["schemas"]["UnitPrice"] | null;
+                keyAccountPrice?: components["schemas"]["UnitPrice"] | null;
             };
             units?: components["schemas"]["UnitCreate"][];
             barcodes?: {
                 value: string;
                 unitName: string;
             }[];
+            category?: string;
         };
         ProductPatch: {
             expectedVersion: components["schemas"]["Version"];
@@ -1281,6 +2039,7 @@ export interface components {
             brand?: string;
             mnemonicCodeOverride?: string | null;
             active?: boolean;
+            category?: string;
         };
         Product: {
             id: components["schemas"]["Id"];
@@ -1297,6 +2056,7 @@ export interface components {
             active: boolean;
             version: components["schemas"]["Version"];
             stockQuantityBase?: components["schemas"]["Quantity"];
+            category?: string;
         };
         AddressInput: {
             label?: string;
@@ -1331,6 +2091,7 @@ export interface components {
             contactName?: string;
             phone?: string;
             notes?: string;
+            priceTier?: components["schemas"]["CustomerPriceTier"];
         };
         CustomerPatch: {
             expectedVersion: components["schemas"]["Version"];
@@ -1339,6 +2100,7 @@ export interface components {
             phone?: string;
             notes?: string;
             active?: boolean;
+            priceTier?: components["schemas"]["CustomerPriceTier"];
         };
         Customer: {
             id: components["schemas"]["Id"];
@@ -1350,6 +2112,7 @@ export interface components {
             addresses: components["schemas"]["Address"][];
             active: boolean;
             version: components["schemas"]["Version"];
+            priceTier?: components["schemas"]["CustomerPriceTier"];
         };
         PriceRule: {
             customerId: components["schemas"]["Id"];
@@ -1362,15 +2125,124 @@ export interface components {
             unitPrice: components["schemas"]["UnitPrice"];
             expectedVersion: number;
         };
+        /**
+         * @description 只有 quoted 状态允许自动回填。手填或存在冲突时 unitPrice 为空串，绝不表示零元。
+         * @example {
+         *       "sourceOrderId": null,
+         *       "sourceRevisionId": null,
+         *       "sourceLineId": null,
+         *       "sourceDate": null,
+         *       "sourceOrderNo": null,
+         *       "sourceNetAmount": null,
+         *       "sourceConfirmedAt": null,
+         *       "sourcePrecision": null,
+         *       "unitPrice": "30.000000",
+         *       "priceVersion": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+         *       "recent": [],
+         *       "candidates": [],
+         *       "source": "tier",
+         *       "status": "quoted"
+         *     }
+         * @example {
+         *       "sourceOrderId": null,
+         *       "sourceRevisionId": null,
+         *       "sourceLineId": null,
+         *       "sourceDate": null,
+         *       "sourceOrderNo": null,
+         *       "sourceNetAmount": null,
+         *       "sourceConfirmedAt": null,
+         *       "sourcePrecision": null,
+         *       "unitPrice": "",
+         *       "priceVersion": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+         *       "recent": [],
+         *       "candidates": [],
+         *       "source": "manual",
+         *       "status": "manual_required"
+         *     }
+         * @example {
+         *       "sourceOrderId": null,
+         *       "sourceRevisionId": null,
+         *       "sourceLineId": null,
+         *       "sourceDate": null,
+         *       "sourceOrderNo": null,
+         *       "sourceNetAmount": null,
+         *       "sourceConfirmedAt": null,
+         *       "sourcePrecision": null,
+         *       "unitPrice": "",
+         *       "priceVersion": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+         *       "recent": [
+         *         {
+         *           "source": "legacy",
+         *           "unitPrice": "20.000000",
+         *           "sourceOrderId": "40000000-0000-4000-8000-000000000000",
+         *           "sourceRevisionId": null,
+         *           "sourceLineId": "50000000-0000-4000-8000-000000000000",
+         *           "sourceDate": "2025-01-01",
+         *           "sourceOrderNo": "X0",
+         *           "sourceNetAmount": "20.00",
+         *           "sourceConfirmedAt": null,
+         *           "sourcePrecision": "date"
+         *         },
+         *         {
+         *           "source": "legacy",
+         *           "unitPrice": "22.000000",
+         *           "sourceOrderId": "40000000-0000-4000-8000-000000000001",
+         *           "sourceRevisionId": null,
+         *           "sourceLineId": "50000000-0000-4000-8000-000000000001",
+         *           "sourceDate": "2025-01-01",
+         *           "sourceOrderNo": "X1",
+         *           "sourceNetAmount": "22.00",
+         *           "sourceConfirmedAt": null,
+         *           "sourcePrecision": "date"
+         *         }
+         *       ],
+         *       "candidates": [
+         *         {
+         *           "source": "legacy",
+         *           "unitPrice": "20.000000",
+         *           "sourceOrderId": "40000000-0000-4000-8000-000000000000",
+         *           "sourceRevisionId": null,
+         *           "sourceLineId": "50000000-0000-4000-8000-000000000000",
+         *           "sourceDate": "2025-01-01",
+         *           "sourceOrderNo": "X0",
+         *           "sourceNetAmount": "20.00",
+         *           "sourceConfirmedAt": null,
+         *           "sourcePrecision": "date"
+         *         },
+         *         {
+         *           "source": "legacy",
+         *           "unitPrice": "22.000000",
+         *           "sourceOrderId": "40000000-0000-4000-8000-000000000001",
+         *           "sourceRevisionId": null,
+         *           "sourceLineId": "50000000-0000-4000-8000-000000000001",
+         *           "sourceDate": "2025-01-01",
+         *           "sourceOrderNo": "X1",
+         *           "sourceNetAmount": "22.00",
+         *           "sourceConfirmedAt": null,
+         *           "sourcePrecision": "date"
+         *         }
+         *       ],
+         *       "source": "ambiguous",
+         *       "status": "selection_required"
+         *     }
+         */
         PriceQuote: {
-            unitPrice: components["schemas"]["UnitPrice"];
+            unitPrice: components["schemas"]["UnitPrice"] | "";
             /** @enum {string} */
-            source: "history" | "customer_rule" | "default";
+            source: "history" | "legacy" | "customer_rule" | "tier" | "default" | "manual" | "ambiguous";
             sourceOrderId: components["schemas"]["Id"] | null;
             sourceRevisionId: components["schemas"]["Id"] | null;
             sourceLineId: components["schemas"]["Id"] | null;
             sourceConfirmedAt: components["schemas"]["Instant"] | null;
             sourceNetAmount: components["schemas"]["Money"] | null;
+            sourceDate: string | null;
+            sourcePrecision: ("instant" | "date") | null;
+            sourceOrderNo: string | null;
+            /** @enum {string} */
+            status: "quoted" | "manual_required" | "selection_required";
+            priceVersion: string;
+            recent: components["schemas"]["PriceHistoryRecord"][];
+            candidates: components["schemas"]["PriceHistoryRecord"][];
         };
         WarehouseInput: {
             code: string;
@@ -1394,8 +2266,12 @@ export interface components {
             quantity: components["schemas"]["PositiveQuantity"];
             unitCost: components["schemas"]["UnitPrice"];
         };
+        /** @description 仅接受期初入库 opening。原 purchase 请求不再新增库存，采购请通过正式采购单确认。 */
         ReceiptInput: {
-            /** @enum {string} */
+            /**
+             * @description 仅接受 opening。旧 purchase 请求返回 409，请改用绑定供应商的采购确认。
+             * @enum {string}
+             */
             kind: "purchase" | "opening";
             warehouseId: components["schemas"]["Id"];
             receivedAt: components["schemas"]["Instant"];
@@ -1406,7 +2282,7 @@ export interface components {
             id: components["schemas"]["Id"];
             productId: components["schemas"]["Id"];
             unitId: components["schemas"]["Id"];
-            quantity: components["schemas"]["PositiveQuantity"];
+            quantity: components["schemas"]["PackageQuantity"];
             multiplierBase: components["schemas"]["PositiveQuantity"];
             quantityBase: components["schemas"]["PositiveQuantity"];
             unitCost: components["schemas"]["UnitPrice"];
@@ -1429,7 +2305,7 @@ export interface components {
             productId: components["schemas"]["Id"];
             warehouseId: components["schemas"]["Id"];
             /** @enum {string} */
-            sourceKind: "receipt" | "stocktake_gain";
+            sourceKind: "receipt" | "stocktake_gain" | "independent_return";
             sourceLineId: components["schemas"]["Id"];
             receivedAt: components["schemas"]["Instant"];
             recordedAt: components["schemas"]["Instant"];
@@ -1511,7 +2387,7 @@ export interface components {
             productId: components["schemas"]["Id"];
             warehouseId: components["schemas"]["Id"];
             unitId: components["schemas"]["Id"];
-            quantity: components["schemas"]["PositiveQuantity"];
+            quantity: components["schemas"]["PackageQuantity"];
             unitPrice: components["schemas"]["UnitPrice"];
             /** @enum {string} */
             allocationMode: "auto" | "manual";
@@ -1520,6 +2396,9 @@ export interface components {
                 quantityBase: components["schemas"]["PositiveQuantity"];
             }[];
             remark?: string;
+            /** @enum {string} */
+            priceOrigin?: "auto" | "manual" | "gift" | "import";
+            priceVersion?: string;
         };
         OrderDraftInput: {
             customerId: components["schemas"]["Id"];
@@ -1547,7 +2426,7 @@ export interface components {
             productId?: components["schemas"]["Id"];
             warehouseId?: components["schemas"]["Id"];
             unitId?: components["schemas"]["Id"];
-            quantity?: components["schemas"]["PositiveQuantity"];
+            quantity?: components["schemas"]["PackageQuantity"];
             unitPrice?: components["schemas"]["UnitPrice"];
             /** @enum {string} */
             allocationMode?: "auto" | "manual";
@@ -1556,6 +2435,9 @@ export interface components {
                 quantityBase: components["schemas"]["PositiveQuantity"];
             }[];
             remark?: string;
+            /** @enum {string} */
+            priceOrigin?: "auto" | "manual" | "gift" | "import";
+            priceVersion?: string;
         };
         LineAddCommand: {
             /** @constant */
@@ -1610,13 +2492,20 @@ export interface components {
         ReturnInput: {
             expectedVersion: components["schemas"]["Version"];
             reason: string;
-            lines: {
+            lines: ({
                 lineId: components["schemas"]["Id"];
                 quantityBase: components["schemas"]["PositiveQuantity"];
                 allocationSelections?: components["schemas"]["ReturnSelection"][];
                 /** @enum {string} */
                 restockDisposition?: "pending" | "not_returning";
-            }[];
+            } | {
+                lineId: components["schemas"]["Id"];
+                allocationSelections?: components["schemas"]["ReturnSelection"][];
+                /** @enum {string} */
+                restockDisposition?: "pending" | "not_returning";
+                unitId: components["schemas"]["Id"];
+                quantity: components["schemas"]["PackageQuantity"];
+            })[];
         };
         ReturnAllocationRead: {
             id: components["schemas"]["Id"];
@@ -1641,6 +2530,9 @@ export interface components {
             productName?: string;
             unitName?: string;
             warehouseName?: string;
+            quantity?: components["schemas"]["PackageQuantity"] | null;
+            unitId?: components["schemas"]["Id"] | null;
+            multiplierBase?: components["schemas"]["PositiveQuantity"] | null;
         };
         SalesReturn: {
             id: components["schemas"]["Id"];
@@ -1701,14 +2593,20 @@ export interface components {
             sourceId: components["schemas"]["Id"];
             sourceVersion: components["schemas"]["Version"] | null;
             reversesId: components["schemas"]["Id"] | null;
+            allocations?: components["schemas"]["AllocationReadCash"][];
         };
         OpeningBalanceInput: {
             amount: components["schemas"]["SignedMoney"];
             effectiveAt: components["schemas"]["Instant"];
             reason: string;
+            items?: components["schemas"]["CustomerOpeningItemInput"][];
         };
         PaymentAllocation: {
             orderId: components["schemas"]["Id"];
+            amount: components["schemas"]["PositiveMoney"];
+        } | {
+            openingItemId: components["schemas"]["Id"];
+            expectedVersion: components["schemas"]["Version"];
             amount: components["schemas"]["PositiveMoney"];
         };
         ReceiptCashInput: {
@@ -1746,6 +2644,9 @@ export interface components {
             /** @enum {string} */
             kind: "allocate" | "release";
             amount: components["schemas"]["PositiveMoney"];
+            openingItemId?: components["schemas"]["Id"];
+            sourceOpeningItemId?: components["schemas"]["Id"];
+            reversesAllocationId?: components["schemas"]["Id"];
         };
         CashEvent: {
             id: components["schemas"]["Id"];
@@ -1792,6 +2693,18 @@ export interface components {
             rows: components["schemas"]["LedgerEntry"][];
             nextCursor: string | null;
             rowCount: components["schemas"]["Quantity"];
+            cutover?: {
+                effectiveAt: components["schemas"]["Instant"];
+                carryAmount: components["schemas"]["SignedMoney"];
+                legacySales: components["schemas"]["Money"];
+                legacyReturns: components["schemas"]["Money"];
+                legacyReceipts: components["schemas"]["Money"];
+                legacyRefunds: components["schemas"]["Money"];
+                coverageStart: components["schemas"]["Instant"] | null;
+                historicalAllocationGap: boolean;
+                reconciliationDifference: components["schemas"]["SignedMoney"];
+                historyGaps?: boolean;
+            };
         };
         Company: {
             name: string;
@@ -1907,7 +2820,7 @@ export interface components {
             warehouseName: string;
             unitId: components["schemas"]["Id"];
             unitName: string;
-            quantity: components["schemas"]["Quantity"] | null;
+            quantity: components["schemas"]["PackageQuantity"] | null;
             quantityBase: components["schemas"]["Quantity"];
             multiplierBase: components["schemas"]["PositiveQuantity"];
             unitPrice: components["schemas"]["UnitPrice"];
@@ -1930,7 +2843,7 @@ export interface components {
             warehouseName: string;
             unitId: components["schemas"]["Id"];
             unitName: string;
-            quantity: components["schemas"]["Quantity"] | null;
+            quantity: components["schemas"]["PackageQuantity"] | null;
             quantityBase: components["schemas"]["Quantity"];
             multiplierBase: components["schemas"]["PositiveQuantity"];
             unitPrice: components["schemas"]["UnitPrice"];
@@ -1945,6 +2858,21 @@ export interface components {
             returnableQuantityBase?: components["schemas"]["Quantity"];
             returnedNetAmount?: components["schemas"]["Money"];
             productCode?: string | null;
+            /** @enum {string} */
+            priceOrigin?: "auto" | "manual" | "gift" | "import";
+            priceVersion?: string;
+            /** @description 仅管理员草稿版本返回，保留保存时的原始输入。 */
+            clientLineId?: string;
+            /**
+             * @description 仅管理员草稿版本返回，保留保存时的原始输入。
+             * @enum {string}
+             */
+            allocationMode?: "auto" | "manual";
+            /** @description 仅管理员草稿版本返回，保留保存时的原始输入。 */
+            batchSelections?: {
+                batchId: components["schemas"]["Id"];
+                quantityBase: components["schemas"]["PositiveQuantity"];
+            }[];
         };
         OrderPublic: {
             id: components["schemas"]["Id"];
@@ -2035,6 +2963,8 @@ export interface components {
             templateVersionNo: components["schemas"]["Version"];
             config: components["schemas"]["PrintConfig"];
             isCurrentOrderRevision: boolean;
+            /** @description 按纸面各行原包装数量精确相加，非库存基础量 */
+            quantityTotal?: string;
         };
         CalculatedLine: {
             clientLineId: string | null;
@@ -2057,6 +2987,9 @@ export interface components {
                 inputUnitCost: components["schemas"]["UnitPrice"];
                 costMultiplierBase: components["schemas"]["PositiveQuantity"];
             }[];
+            quantity?: components["schemas"]["PackageQuantity"] | null;
+            multiplierBase?: components["schemas"]["PositiveQuantity"];
+            unitPrice?: components["schemas"]["UnitPrice"];
         };
         OrderCalculation: {
             subtotalAmount: components["schemas"]["Money"];
@@ -2158,13 +3091,14 @@ export interface components {
             decreasesOnly?: boolean;
             minDecreaseQuantityBase?: components["schemas"]["Quantity"];
             minDecreasePercent?: string;
+            supplierIds?: components["schemas"]["Id"][];
         };
         ReportQuery: {
             /** @enum {string} */
-            kind: "sales_summary" | "customer_product_comparison" | "inventory" | "customer_balances" | "cash_flow" | "inventory_loss";
+            kind: "sales_summary" | "customer_product_comparison" | "inventory" | "customer_balances" | "cash_flow" | "inventory_loss" | "purchase_summary" | "sales_ranking" | "price_trend" | "inventory_movements" | "supplier_cash_flow";
             period?: components["schemas"]["ReportPeriod"];
             filters?: components["schemas"]["ReportFilters"];
-            groupBy?: ("customer" | "product" | "warehouse" | "batch" | "day" | "month")[];
+            groupBy?: ("customer" | "product" | "warehouse" | "batch" | "day" | "month" | "supplier")[];
             pointAsOf?: components["schemas"]["Instant"];
             /**
              * @default ordered
@@ -2179,12 +3113,18 @@ export interface components {
             grossSalesAmount: components["schemas"]["Money"];
             returnAmount: components["schemas"]["Money"];
             netSalesAmount: components["schemas"]["SignedMoney"];
-            salesCostAmount: components["schemas"]["Money"];
-            returnCostCreditAmount: components["schemas"]["Money"];
-            grossProfit: components["schemas"]["SignedMoney"];
+            salesCostAmount: components["schemas"]["Money"] | null;
+            returnCostCreditAmount: components["schemas"]["Money"] | null;
+            grossProfit: components["schemas"]["SignedMoney"] | null;
             orderCount: components["schemas"]["Quantity"];
             receiptAmount: components["schemas"]["Money"] | null;
             refundAmount: components["schemas"]["Money"] | null;
+            /** @enum {string} */
+            profitCoverage?: "unavailable" | "partial" | "full";
+            profitSalesAmount?: components["schemas"]["SignedMoney"] | null;
+            grossMarginPercent?: string | null;
+            unconvertedLines?: components["schemas"]["Quantity"];
+            excludedCostLines?: components["schemas"]["Quantity"];
         };
         CustomerProductRow: {
             customerId: components["schemas"]["Id"] | null;
@@ -2204,6 +3144,7 @@ export interface components {
             trend: "decreased" | "increased" | "unchanged" | "new" | "no_baseline";
             currentNetSalesAmount: components["schemas"]["SignedMoney"];
             baselineNetSalesAmount: components["schemas"]["SignedMoney"];
+            unconvertedLines?: components["schemas"]["Quantity"];
         };
         InventoryRow: {
             productId: components["schemas"]["Id"];
@@ -2227,6 +3168,10 @@ export interface components {
             recordedAt: components["schemas"]["Instant"];
             method: string;
             customerName: string;
+            /** @enum {string} */
+            origin?: "legacy" | "current";
+            /** Format: date */
+            businessDate?: string;
         };
         InventoryLossRow: {
             id: components["schemas"]["Id"];
@@ -2260,6 +3205,7 @@ export interface components {
             } | null;
             nextCursor: string | null;
             rows: components["schemas"]["SalesSummaryRow"][];
+            coverage?: components["schemas"]["ReportCoverage"];
         };
         Report_customer_product_comparison: {
             id: components["schemas"]["Id"];
@@ -2282,6 +3228,7 @@ export interface components {
             } | null;
             nextCursor: string | null;
             rows: components["schemas"]["CustomerProductRow"][];
+            coverage?: components["schemas"]["ReportCoverage"];
         };
         Report_inventory: {
             id: components["schemas"]["Id"];
@@ -2304,6 +3251,7 @@ export interface components {
             } | null;
             nextCursor: string | null;
             rows: components["schemas"]["InventoryRow"][];
+            coverage?: components["schemas"]["ReportCoverage"];
         };
         Report_customer_balances: {
             id: components["schemas"]["Id"];
@@ -2326,6 +3274,7 @@ export interface components {
             } | null;
             nextCursor: string | null;
             rows: components["schemas"]["CustomerBalanceRow"][];
+            coverage?: components["schemas"]["ReportCoverage"];
         };
         Report_cash_flow: {
             id: components["schemas"]["Id"];
@@ -2348,6 +3297,7 @@ export interface components {
             } | null;
             nextCursor: string | null;
             rows: components["schemas"]["CashFlowRow"][];
+            coverage?: components["schemas"]["ReportCoverage"];
         };
         Report_inventory_loss: {
             id: components["schemas"]["Id"];
@@ -2370,15 +3320,21 @@ export interface components {
             } | null;
             nextCursor: string | null;
             rows: components["schemas"]["InventoryLossRow"][];
+            coverage?: components["schemas"]["ReportCoverage"];
         };
-        ReportResult: components["schemas"]["Report_sales_summary"] | components["schemas"]["Report_customer_product_comparison"] | components["schemas"]["Report_inventory"] | components["schemas"]["Report_customer_balances"] | components["schemas"]["Report_cash_flow"] | components["schemas"]["Report_inventory_loss"];
+        ReportResult: components["schemas"]["Report_sales_summary"] | components["schemas"]["Report_customer_product_comparison"] | components["schemas"]["Report_inventory"] | components["schemas"]["Report_customer_balances"] | components["schemas"]["Report_cash_flow"] | components["schemas"]["Report_inventory_loss"] | components["schemas"]["Report_purchase_summary"] | components["schemas"]["Report_sales_ranking"] | components["schemas"]["Report_price_trend"] | components["schemas"]["Report_inventory_movements"] | components["schemas"]["Report_supplier_cash_flow"];
         SourceRef: {
             /** @enum {string} */
-            entityType: "order_revision" | "return" | "restock" | "receipt" | "stocktake" | "cash_event" | "ledger_entry" | "batch" | "loss_entry";
+            entityType: "order_revision" | "return" | "restock" | "receipt" | "stocktake" | "cash_event" | "ledger_entry" | "batch" | "loss_entry" | "legacy_document" | "independent_return" | "purchase" | "purchase_return" | "supplier_entry" | "stock_movement";
             id: components["schemas"]["Id"];
             version: components["schemas"]["Version"] | null;
             recordedAt: components["schemas"]["Instant"];
             href: string;
+            source?: string;
+            batchId?: components["schemas"]["Id"] | null;
+            originalNo?: string;
+            /** Format: date */
+            businessDate?: string;
         };
         AiInput: {
             question: string;
@@ -2547,7 +3503,7 @@ export interface components {
             netBalance: components["schemas"]["SignedMoney"];
             receivableBalance: components["schemas"]["Money"];
             creditBalance: components["schemas"]["Money"];
-            unallocatedAmount: components["schemas"]["Money"];
+            unallocatedAmount: components["schemas"]["Money"] | null;
             version: components["schemas"]["Version"];
             asOf: components["schemas"]["Instant"];
             customerName: string;
@@ -2728,6 +3684,1060 @@ export interface components {
             templateVersionId: components["schemas"]["Id"];
             requestedAt: components["schemas"]["Instant"];
             jobs: components["schemas"]["PrintJob"][];
+        };
+        /**
+         * @description 正安全整数，或正十进制字符串。必须按所选单位的倍率精确换算至正安全整数基础量。整数按数值返回，小数按去尾零的字符串返回。
+         * @example 2
+         * @example 2.5
+         * @example 0.3
+         */
+        PackageQuantity: components["schemas"]["PositiveQuantity"] | string;
+        /** @enum {string} */
+        CustomerPriceTier: "retail" | "wholesale" | "key_account";
+        PackagingCandidateInput: {
+            source: string;
+            specification: string;
+            unitName: string;
+            affectedRows: string[];
+            expectedVersion: components["schemas"]["Version"];
+        };
+        PackagingApproval: {
+            expectedVersion: components["schemas"]["Version"];
+            unitId: components["schemas"]["Id"];
+            unitVersion: components["schemas"]["Version"];
+            multiplierBase: components["schemas"]["PositiveQuantity"];
+        };
+        PackagingCandidate: {
+            source: string;
+            specification: string;
+            unitName: string;
+            affectedRows: string[];
+            id: components["schemas"]["Id"];
+            productId: components["schemas"]["Id"];
+            version: components["schemas"]["Version"];
+            productVersion: components["schemas"]["Version"];
+            suggestedMultiplier: components["schemas"]["PositiveQuantity"] | null;
+            unitId: components["schemas"]["Id"] | null;
+            unitVersion: components["schemas"]["Version"] | null;
+            multiplierBase: components["schemas"]["PositiveQuantity"] | null;
+            /** @enum {string} */
+            status: "pending" | "approved" | "stale";
+        };
+        PackagingCandidates: components["schemas"]["PackagingCandidate"][];
+        PriceHistoryRecord: {
+            /** @example 23.500000 */
+            unitPrice: string;
+            /** @enum {string} */
+            source: "history" | "legacy";
+            sourceOrderId: components["schemas"]["Id"] | null;
+            sourceRevisionId: components["schemas"]["Id"] | null;
+            sourceLineId: components["schemas"]["Id"] | null;
+            sourceConfirmedAt: components["schemas"]["Instant"] | null;
+            sourceNetAmount: components["schemas"]["Money"] | null;
+            sourceDate: string | null;
+            sourcePrecision: ("instant" | "date") | null;
+            sourceOrderNo: string | null;
+        };
+        SupplierCreate: {
+            code: string;
+            name: string;
+            contact?: string;
+            phone?: string;
+            address?: string;
+            note?: string;
+            active?: boolean;
+        };
+        SupplierUpdate: {
+            code?: string;
+            name?: string;
+            contact?: string;
+            phone?: string;
+            address?: string;
+            note?: string;
+            active?: boolean;
+            expectedVersion: components["schemas"]["Version"];
+        };
+        Supplier: {
+            id: components["schemas"]["Id"];
+            code: string;
+            name: string;
+            contact: string;
+            phone: string;
+            address: string;
+            note: string;
+            active: boolean;
+            version: components["schemas"]["Version"];
+        };
+        PurchaseQuote: {
+            priceVersion: string;
+            supplierId: components["schemas"]["Id"];
+            productId: components["schemas"]["Id"];
+            unitId: components["schemas"]["Id"];
+            /** @enum {string} */
+            source: "purchase" | "legacy" | "default" | "manual" | "ambiguous";
+            unitPrice: components["schemas"]["UnitPrice"] | null;
+            candidates: components["schemas"]["UnitPrice"][];
+        };
+        PurchaseLineInput: {
+            productId: components["schemas"]["Id"];
+            unitId: components["schemas"]["Id"];
+            warehouseId?: components["schemas"]["Id"];
+            quantity: components["schemas"]["PackageQuantity"];
+            unitPrice: components["schemas"]["UnitPrice"];
+            gift?: boolean;
+            /** @enum {string} */
+            priceOrigin?: "auto" | "manual" | "gift";
+            priceVersion?: string;
+        };
+        PurchaseFee: {
+            name: string;
+            amount: components["schemas"]["PositiveMoney"];
+            /** @enum {string} */
+            payee: "supplier" | "external";
+            capitalize: boolean;
+            allocations?: components["schemas"]["Money"][];
+        };
+        PurchaseInput: {
+            supplierId: components["schemas"]["Id"];
+            receivedAt: components["schemas"]["Instant"];
+            warehouseId: components["schemas"]["Id"];
+            lines: components["schemas"]["PurchaseLineInput"][];
+            fees?: components["schemas"]["PurchaseFee"][];
+            note?: string;
+        };
+        PurchaseConfirm: {
+            expectedVersion: components["schemas"]["Version"];
+            accountVersion: components["schemas"]["Version"];
+            payment?: components["schemas"]["Money"];
+            credit?: components["schemas"]["Money"];
+        };
+        PurchaseLine: {
+            productId: components["schemas"]["Id"];
+            unitId: components["schemas"]["Id"];
+            warehouseId: components["schemas"]["Id"];
+            quantity: components["schemas"]["PackageQuantity"];
+            unitPrice: components["schemas"]["UnitPrice"];
+            gift: boolean;
+            id: components["schemas"]["Id"];
+            productName: string;
+            specification: string;
+            unitName: string;
+            warehouseName: string;
+            quantityBase: components["schemas"]["PositiveQuantity"];
+            multiplierBase: components["schemas"]["PositiveQuantity"];
+            amount: components["schemas"]["Money"];
+            /** @enum {string} */
+            priceOrigin?: "auto" | "manual" | "gift";
+            priceVersion?: string;
+            capitalizedFees: components["schemas"]["Money"];
+            costAmount: components["schemas"]["Money"];
+            batchId?: components["schemas"]["Id"];
+            receiptId?: components["schemas"]["Id"];
+            returnedQuantityBase: components["schemas"]["Quantity"];
+            returnedAmount: components["schemas"]["Money"];
+        };
+        Purchase: {
+            supplierId: components["schemas"]["Id"];
+            receivedAt: components["schemas"]["Instant"];
+            warehouseId: components["schemas"]["Id"];
+            lines: components["schemas"]["PurchaseLine"][];
+            fees: components["schemas"]["PurchaseFee"][];
+            note: string;
+            id: components["schemas"]["Id"];
+            purchaseNo: string;
+            /** @enum {string} */
+            status: "draft" | "confirmed";
+            supplier: components["schemas"]["Supplier"];
+            version: components["schemas"]["Version"];
+            amount: components["schemas"]["Money"];
+            payable: components["schemas"]["Money"];
+            payment: components["schemas"]["Money"];
+            credit: components["schemas"]["Money"];
+        };
+        PurchaseReturnLineInput: {
+            productId: components["schemas"]["Id"];
+            unitId: components["schemas"]["Id"];
+            quantity: components["schemas"]["PackageQuantity"];
+            unitPrice: components["schemas"]["UnitPrice"];
+            warehouseId: components["schemas"]["Id"];
+            batchId: components["schemas"]["Id"];
+            purchaseLineId?: components["schemas"]["Id"];
+        };
+        PurchaseReturnLine: {
+            productId: components["schemas"]["Id"];
+            unitId: components["schemas"]["Id"];
+            warehouseId: components["schemas"]["Id"];
+            quantity: components["schemas"]["PackageQuantity"];
+            unitPrice: components["schemas"]["UnitPrice"];
+            gift?: boolean;
+            id: components["schemas"]["Id"];
+            productName: string;
+            specification: string;
+            unitName: string;
+            warehouseName: string;
+            quantityBase: components["schemas"]["PositiveQuantity"];
+            multiplierBase: components["schemas"]["PositiveQuantity"];
+            amount: components["schemas"]["Money"];
+            purchaseLineId?: components["schemas"]["Id"];
+            batchId: components["schemas"]["Id"];
+            costAmount: components["schemas"]["Money"];
+            difference: components["schemas"]["SignedMoney"];
+        };
+        PurchaseReturnInput: {
+            supplierId: components["schemas"]["Id"];
+            returnedAt: components["schemas"]["Instant"];
+            reason: string;
+            lines: components["schemas"]["PurchaseReturnLineInput"][];
+            accountVersion: components["schemas"]["Version"];
+        };
+        PurchaseReturn: {
+            supplierId: components["schemas"]["Id"];
+            returnedAt: components["schemas"]["Instant"];
+            reason: string;
+            lines: components["schemas"]["PurchaseReturnLine"][];
+            id: components["schemas"]["Id"];
+            purchaseId?: components["schemas"]["Id"];
+            returnNo: string;
+            supplier: components["schemas"]["Supplier"];
+            amount: components["schemas"]["Money"];
+            costAmount: components["schemas"]["Money"];
+            difference: components["schemas"]["SignedMoney"];
+        };
+        PurchaseUpdate: {
+            supplierId: components["schemas"]["Id"];
+            receivedAt: components["schemas"]["Instant"];
+            warehouseId: components["schemas"]["Id"];
+            lines: components["schemas"]["PurchaseLineInput"][];
+            fees?: components["schemas"]["PurchaseFee"][];
+            note?: string;
+            expectedVersion: components["schemas"]["Version"];
+        };
+        SupplierPage: {
+            items: components["schemas"]["Supplier"][];
+            nextCursor: string | null;
+            asOf: components["schemas"]["Instant"];
+        };
+        PurchasePage: {
+            items: components["schemas"]["Purchase"][];
+            nextCursor: string | null;
+            asOf: components["schemas"]["Instant"];
+        };
+        PurchaseReturnPage: {
+            items: components["schemas"]["PurchaseReturn"][];
+            nextCursor: string | null;
+            asOf: components["schemas"]["Instant"];
+        };
+        SupplierOpeningItem: {
+            legacyDocumentId?: components["schemas"]["Id"];
+            amount: components["schemas"]["SignedMoney"];
+            /** Format: date */
+            businessDate: string;
+            reason: string;
+        };
+        SupplierOpening: {
+            expectedVersion: components["schemas"]["Version"];
+            amount: components["schemas"]["SignedMoney"];
+            effectiveAt: components["schemas"]["Instant"];
+            reason: string;
+            items: components["schemas"]["SupplierOpeningItem"][];
+        };
+        SupplierTarget: {
+            targetId: components["schemas"]["Id"];
+            amount: components["schemas"]["PositiveMoney"];
+        };
+        SupplierPayment: {
+            expectedVersion: components["schemas"]["Version"];
+            amount: components["schemas"]["PositiveMoney"];
+            effectiveAt: components["schemas"]["Instant"];
+            note?: string;
+            prepayment?: boolean;
+            targets?: components["schemas"]["SupplierTarget"][];
+        };
+        SupplierRefund: {
+            expectedVersion: components["schemas"]["Version"];
+            amount: components["schemas"]["PositiveMoney"];
+            effectiveAt: components["schemas"]["Instant"];
+            note?: string;
+        };
+        SupplierApply: {
+            expectedVersion: components["schemas"]["Version"];
+            targets: components["schemas"]["SupplierTarget"][];
+            sourceId?: components["schemas"]["Id"];
+        };
+        SupplierReverse: {
+            expectedVersion: components["schemas"]["Version"];
+            reason: string;
+        };
+        SupplierEntry: {
+            id: components["schemas"]["Id"];
+            supplierId: components["schemas"]["Id"];
+            /** @enum {string} */
+            kind: "opening" | "purchase" | "return" | "payment" | "refund" | "reversal";
+            amount: components["schemas"]["SignedMoney"];
+            documentId?: components["schemas"]["Id"];
+            legacyDocumentId?: components["schemas"]["Id"];
+            reversesId?: components["schemas"]["Id"];
+            /** Format: date */
+            businessDate: string;
+            effectiveAt: components["schemas"]["Instant"];
+            note: string;
+            remaining: components["schemas"]["Money"];
+        };
+        SupplierAllocation: {
+            id: components["schemas"]["Id"];
+            sourceId: components["schemas"]["Id"];
+            targetId: components["schemas"]["Id"];
+            amount: components["schemas"]["SignedMoney"];
+            releasesId?: components["schemas"]["Id"];
+            effectiveAt: components["schemas"]["Instant"];
+        };
+        SupplierBalance: {
+            id: components["schemas"]["Id"];
+            supplierId: components["schemas"]["Id"];
+            version: components["schemas"]["Version"];
+            net: components["schemas"]["SignedMoney"];
+            unpaid: components["schemas"]["Money"];
+            available: components["schemas"]["Money"];
+            refundable: components["schemas"]["Money"];
+        };
+        SupplierLedger: {
+            balance: components["schemas"]["SupplierBalance"];
+            entries: components["schemas"]["SupplierEntry"][];
+            allocations: components["schemas"]["SupplierAllocation"][];
+        };
+        SupplierStatementInput: {
+            month: string;
+            expectedVersion: components["schemas"]["Version"];
+        };
+        SupplierStatement: {
+            id: components["schemas"]["Id"];
+            supplier: components["schemas"]["Supplier"];
+            version: components["schemas"]["Version"];
+            month: string;
+            opening: components["schemas"]["SignedMoney"];
+            purchases: components["schemas"]["Money"];
+            returns: components["schemas"]["Money"];
+            payments: components["schemas"]["SignedMoney"];
+            refunds: components["schemas"]["SignedMoney"];
+            adjustments: components["schemas"]["SignedMoney"];
+            closing: components["schemas"]["SignedMoney"];
+            createdAt: components["schemas"]["Instant"];
+            entries: components["schemas"]["SupplierEntry"][];
+            allocations: components["schemas"]["SupplierAllocation"][];
+        };
+        SupplierStatements: {
+            items: components["schemas"]["SupplierStatement"][];
+        };
+        LegacySummaryPublic: {
+            id: components["schemas"]["Id"];
+            source: string;
+            /** @enum {string} */
+            kind: "sale";
+            originalNo: string;
+            /**
+             * Format: date
+             * @example 2025-01-01
+             */
+            businessDate: string;
+            occurredAt: components["schemas"]["Instant"] | null;
+            customerId: components["schemas"]["Id"] | null;
+            warehouseId: components["schemas"]["Id"] | null;
+            partyName: string;
+            amount: components["schemas"]["SignedMoney"] | null;
+        };
+        LegacySummaryAdmin: {
+            id: components["schemas"]["Id"];
+            source: string;
+            /** @enum {string} */
+            kind: "sale" | "purchase" | "sale_return" | "purchase_return" | "receipt" | "payment" | "other_in" | "other_out" | "assembly" | "transfer" | "adjustment" | "stock" | "customer_balance" | "supplier_balance";
+            originalNo: string;
+            /**
+             * Format: date
+             * @example 2025-01-01
+             */
+            businessDate: string;
+            occurredAt: components["schemas"]["Instant"] | null;
+            customerId: components["schemas"]["Id"] | null;
+            warehouseId: components["schemas"]["Id"] | null;
+            partyName: string;
+            amount: components["schemas"]["SignedMoney"] | null;
+            supplierId: components["schemas"]["Id"] | null;
+            originalStatus: string;
+            batchId: components["schemas"]["Id"] | null;
+        };
+        LegacyLinePublic: {
+            id: components["schemas"]["Id"];
+            position: components["schemas"]["PositiveQuantity"];
+            productId: components["schemas"]["Id"] | null;
+            unitId: components["schemas"]["Id"] | null;
+            warehouseId: components["schemas"]["Id"] | null;
+            productName: string;
+            specification: string;
+            unitName: string;
+            quantityText: string;
+            quantityBase: components["schemas"]["SignedQuantity"] | null;
+            multiplierBase: components["schemas"]["PositiveQuantity"] | null;
+            unitPrice: components["schemas"]["UnitPrice"] | null;
+            amount: components["schemas"]["SignedMoney"] | null;
+        };
+        LegacyLineAdmin: {
+            id: components["schemas"]["Id"];
+            position: components["schemas"]["PositiveQuantity"];
+            productId: components["schemas"]["Id"] | null;
+            unitId: components["schemas"]["Id"] | null;
+            warehouseId: components["schemas"]["Id"] | null;
+            productName: string;
+            specification: string;
+            unitName: string;
+            quantityText: string;
+            quantityBase: components["schemas"]["SignedQuantity"] | null;
+            multiplierBase: components["schemas"]["PositiveQuantity"] | null;
+            unitPrice: components["schemas"]["UnitPrice"] | null;
+            amount: components["schemas"]["SignedMoney"] | null;
+            reviewVersion: components["schemas"]["Quantity"];
+            verified: boolean;
+            returnedQuantityBase: components["schemas"]["Quantity"];
+            returnedAmount: components["schemas"]["Money"];
+            evidence: string;
+            returnState?: {
+                expectedVersion: components["schemas"]["Version"];
+                returnableQuantityBase: components["schemas"]["Quantity"];
+                returnableAmount: components["schemas"]["Money"];
+            };
+        };
+        LegacyDocumentPublic: {
+            id: components["schemas"]["Id"];
+            source: string;
+            /** @enum {string} */
+            kind: "sale";
+            originalNo: string;
+            /**
+             * Format: date
+             * @example 2025-01-01
+             */
+            businessDate: string;
+            occurredAt: components["schemas"]["Instant"] | null;
+            customerId: components["schemas"]["Id"] | null;
+            warehouseId: components["schemas"]["Id"] | null;
+            partyName: string;
+            amount: components["schemas"]["SignedMoney"] | null;
+            lines: components["schemas"]["LegacyLinePublic"][];
+        };
+        LegacyDocumentAdmin: {
+            id: components["schemas"]["Id"];
+            source: string;
+            /** @enum {string} */
+            kind: "sale" | "purchase" | "sale_return" | "purchase_return" | "receipt" | "payment" | "other_in" | "other_out" | "assembly" | "transfer" | "adjustment" | "stock" | "customer_balance" | "supplier_balance";
+            originalNo: string;
+            /**
+             * Format: date
+             * @example 2025-01-01
+             */
+            businessDate: string;
+            occurredAt: components["schemas"]["Instant"] | null;
+            customerId: components["schemas"]["Id"] | null;
+            warehouseId: components["schemas"]["Id"] | null;
+            partyName: string;
+            amount: components["schemas"]["SignedMoney"] | null;
+            supplierId: components["schemas"]["Id"] | null;
+            originalStatus: string;
+            batchId: components["schemas"]["Id"] | null;
+            evidence: string;
+            lines: components["schemas"]["LegacyLineAdmin"][];
+            openingItemId: components["schemas"]["Id"] | null;
+            outstanding: components["schemas"]["SignedMoney"] | null;
+            allocations: {
+                id: components["schemas"]["Id"];
+                /** @enum {string} */
+                kind: "allocate" | "release";
+                amount: components["schemas"]["Money"];
+                sourceId: components["schemas"]["Id"];
+                recordedAt: components["schemas"]["Instant"];
+            }[];
+            returns: {
+                id: components["schemas"]["Id"];
+                lineId: components["schemas"]["Id"];
+                amount: components["schemas"]["Money"];
+                quantityBase: components["schemas"]["PositiveQuantity"];
+            }[];
+            links: {
+                id: components["schemas"]["Id"];
+                /** @enum {string} */
+                kind: "sale" | "purchase" | "sale_return" | "purchase_return" | "receipt" | "payment" | "other_in" | "other_out" | "assembly" | "transfer" | "adjustment" | "stock" | "customer_balance" | "supplier_balance";
+                originalNo: string;
+                verified: boolean;
+            }[];
+        };
+        LegacyPagePublic: {
+            items: components["schemas"]["LegacySummaryPublic"][];
+            total: components["schemas"]["Quantity"];
+            totalAmount: components["schemas"]["SignedMoney"] | null;
+            nextCursor: string | null;
+        };
+        LegacyPageAdmin: {
+            items: components["schemas"]["LegacySummaryAdmin"][];
+            total: components["schemas"]["Quantity"];
+            totalAmount: components["schemas"]["SignedMoney"] | null;
+            nextCursor: string | null;
+        };
+        LegacyCopy: {
+            /** @enum {string} */
+            kind: "sale" | "purchase";
+            customerId: components["schemas"]["Id"] | null;
+            supplierId: components["schemas"]["Id"] | null;
+            warehouseId: components["schemas"]["Id"] | null;
+            issues: string[];
+            lines: {
+                sourceLineId: components["schemas"]["Id"];
+                productId: components["schemas"]["Id"] | null;
+                unitId: components["schemas"]["Id"] | null;
+                warehouseId: components["schemas"]["Id"] | null;
+                unitPrice: components["schemas"]["UnitPrice"] | null;
+                quantity: string;
+                issues: string[];
+            }[];
+        };
+        LegacyPrintData: {
+            /** @enum {string} */
+            label: "历史单据";
+            document: components["schemas"]["LegacyDocumentPublic"];
+            company: components["schemas"]["Company"];
+            templateVersionId: components["schemas"]["Id"];
+            templateVersionNo: components["schemas"]["Version"];
+            config: components["schemas"]["PrintConfig"];
+        };
+        LegacyPrintJob: {
+            id: components["schemas"]["Id"];
+            legacyDocumentId: components["schemas"]["Id"];
+            templateVersionId: components["schemas"]["Id"];
+            /** @enum {string} */
+            status: "requested" | "user_confirmed" | "user_cancelled" | "client_error";
+            operatorId: components["schemas"]["Id"];
+            requestedAt: components["schemas"]["Instant"];
+            note: string;
+        };
+        LegacyPrintPage: {
+            items: components["schemas"]["LegacyPrintJob"][];
+            nextCursor: string | null;
+        };
+        LegacyPrintInput: {
+            templateVersionId: components["schemas"]["Id"];
+            /** @enum {string} */
+            clientPlatform: "desktop_web" | "mobile_web";
+            reprintConfirmed?: boolean;
+        };
+        LegacyReviewInput: {
+            expectedVersion: components["schemas"]["Quantity"];
+            verified: boolean;
+            returnedQuantityBase: components["schemas"]["Quantity"];
+            returnedAmount: components["schemas"]["Money"];
+            reason: string;
+        };
+        CustomerOpeningItemInput: {
+            legacyDocumentId?: components["schemas"]["Id"];
+            amount: components["schemas"]["SignedMoney"];
+            /** Format: date */
+            businessDate: string;
+            reason: string;
+        };
+        CustomerOpeningItem: {
+            id: components["schemas"]["Id"];
+            legacyDocumentId: components["schemas"]["Id"] | null;
+            /** Format: date */
+            businessDate: string;
+            originalNo: string | null;
+            originalStatus: string | null;
+            amount: components["schemas"]["SignedMoney"];
+            reason: string;
+            version: components["schemas"]["Version"];
+            returnAmount: components["schemas"]["Money"];
+            outstandingAmount: components["schemas"]["Money"];
+            availableAmount: components["schemas"]["Money"];
+            allocations: components["schemas"]["AllocationReadCash"][];
+        };
+        CustomerOpeningItemPage: {
+            items: components["schemas"]["CustomerOpeningItem"][];
+            asOf: components["schemas"]["Instant"];
+            nextCursor: string | null;
+        };
+        IndependentReturnInput: {
+            customerId: components["schemas"]["Id"];
+            quantityBase: components["schemas"]["PositiveQuantity"];
+            reason: string;
+            verification: string;
+            paymentEvidence?: string;
+            paidAmount?: components["schemas"]["PositiveMoney"];
+            /** @constant */
+            kind: "legacy";
+            legacyLineId: components["schemas"]["Id"];
+            expectedVersion: components["schemas"]["Version"];
+        } | {
+            customerId: components["schemas"]["Id"];
+            quantityBase: components["schemas"]["PositiveQuantity"];
+            reason: string;
+            verification: string;
+            paymentEvidence?: string;
+            paidAmount?: components["schemas"]["PositiveMoney"];
+            /** @constant */
+            kind: "unlinked";
+            productId: components["schemas"]["Id"];
+            unitId: components["schemas"]["Id"];
+            unitPrice: components["schemas"]["UnitPrice"];
+        };
+        IndependentDispositionInput: {
+            expectedVersion: components["schemas"]["Version"];
+            quantityBase: components["schemas"]["PositiveQuantity"];
+            reason: string;
+            warehouseId: components["schemas"]["Id"];
+            unitCost: components["schemas"]["UnitPrice"];
+        } | {
+            expectedVersion: components["schemas"]["Version"];
+            quantityBase: components["schemas"]["PositiveQuantity"];
+            reason: string;
+            /** @constant */
+            skipRestock: true;
+        };
+        IndependentReturn: {
+            id: components["schemas"]["Id"];
+            customerId: components["schemas"]["Id"];
+            legacyLineId: components["schemas"]["Id"] | null;
+            productId: components["schemas"]["Id"];
+            unitId: components["schemas"]["Id"];
+            quantityBase: components["schemas"]["PositiveQuantity"];
+            unitPrice: components["schemas"]["UnitPrice"];
+            amount: components["schemas"]["Money"];
+            creditLimit: components["schemas"]["Money"];
+            availableAmount: components["schemas"]["Money"];
+            reason: string;
+            verification: string;
+            recordedAt: components["schemas"]["Instant"];
+            version: components["schemas"]["Version"];
+            returnedToStockBase: components["schemas"]["Quantity"];
+            skippedBase: components["schemas"]["Quantity"];
+            pendingBase: components["schemas"]["Quantity"];
+            originalCost: null;
+            allocations: components["schemas"]["AllocationReadCash"][];
+            dispositions: {
+                id: components["schemas"]["Id"];
+                quantityBase: components["schemas"]["PositiveQuantity"];
+                warehouseId: components["schemas"]["Id"] | null;
+                unitCost: components["schemas"]["UnitPrice"] | null;
+                batchId: components["schemas"]["Id"] | null;
+                reason: string;
+                recordedAt: components["schemas"]["Instant"];
+            }[];
+        };
+        /** @enum {string} */
+        SpreadsheetKind: "products" | "salesOrders" | "archivedBills";
+        /** @enum {string} */
+        SpreadsheetFormat: "csv" | "xlsx";
+        /** @enum {string} */
+        SpreadsheetView: "summary" | "lines";
+        SpreadsheetIssue: {
+            row?: number;
+            column?: string;
+            code: string;
+            message: string;
+            /** @enum {string} */
+            severity: "error" | "warning";
+        };
+        /** @enum {string} */
+        TransferImportStatus: "pending" | "committed" | "failed";
+        PreviewTransferImportInput: {
+            kind: components["schemas"]["SpreadsheetKind"];
+            format: components["schemas"]["SpreadsheetFormat"];
+            fileName: string;
+            /** @description 标准 Base64，保留所需的等号填充，不含 data URL 前缀或换行。解码后 4 MiB 上限。 */
+            contentBase64: string;
+            defaultWarehouseId?: components["schemas"]["Id"];
+            /** @description 外部来源命名空间，缺省 daily。同来源同类型同原单号不得重复。 */
+            source?: string;
+        };
+        TransferVersionInput: {
+            version: components["schemas"]["Version"];
+        };
+        SalesImportLine: {
+            sourceRow: number;
+            productCode?: string;
+            productId?: components["schemas"]["Id"];
+            productName?: string;
+            warehouseCode?: string;
+            warehouseId?: components["schemas"]["Id"];
+            warehouseName?: string;
+            /** @enum {string} */
+            warehouseSource?: "file" | "batch_default" | "only_active" | "manual";
+            unit?: string;
+            unitId?: components["schemas"]["Id"];
+            unitName?: string;
+            /** @enum {string} */
+            unitSource?: "file" | "only_active" | "manual";
+            quantity?: components["schemas"]["PackageQuantity"];
+            unitPrice?: components["schemas"]["UnitPrice"];
+            /** @enum {string} */
+            priceSource?: "file" | "manual" | "history" | "customer_rule" | "default" | "tier" | "legacy";
+            remark: string;
+            subtotalAmount?: components["schemas"]["Money"];
+            priceVersion?: string;
+            unitVersion?: components["schemas"]["Version"];
+            multiplierBase?: components["schemas"]["PositiveQuantity"];
+            quantityBase?: components["schemas"]["PositiveQuantity"];
+        };
+        SalesImportData: {
+            customerCode?: string;
+            customerId?: components["schemas"]["Id"];
+            customerName?: string;
+            addressId?: components["schemas"]["Id"];
+            deliverySnapshot?: components["schemas"]["AddressSnapshot"];
+            /** @enum {string} */
+            addressSource?: "default" | "file" | "manual";
+            discountAmount: components["schemas"]["Money"];
+            roundOffAmount: components["schemas"]["Money"];
+            remark: string;
+            totalAmount?: components["schemas"]["Money"];
+            lines: components["schemas"]["SalesImportLine"][];
+            originalNumber?: string;
+        };
+        EditTransferOrderLineInput: {
+            sourceRow: number;
+            productId?: components["schemas"]["Id"];
+            warehouseId?: components["schemas"]["Id"] | null;
+            unitId?: components["schemas"]["Id"] | null;
+            quantity?: components["schemas"]["PackageQuantity"];
+            unitPrice?: components["schemas"]["UnitPrice"] | null;
+            remark?: string;
+        };
+        EditTransferOrderInput: {
+            version: components["schemas"]["Version"];
+            customerId?: components["schemas"]["Id"];
+            addressId?: components["schemas"]["Id"] | null;
+            deliverySnapshot?: components["schemas"]["AddressSnapshot"] | null;
+            discountAmount?: components["schemas"]["Money"];
+            roundOffAmount?: components["schemas"]["Money"];
+            remark?: string;
+            lines?: components["schemas"]["EditTransferOrderLineInput"][];
+        };
+        TransferImportItem: {
+            id: components["schemas"]["Id"];
+            ordinal: number;
+            sourceRows: number[];
+            groupKey: string | null;
+            version: components["schemas"]["Version"];
+            status: components["schemas"]["TransferImportStatus"];
+            /** @description 规范化的候选数据，按批次 kind 选择业务结构。 */
+            data: components["schemas"]["ProductImportData"] | components["schemas"]["SalesImportData"] | components["schemas"]["ArchivedBillImportData"];
+            issues: components["schemas"]["SpreadsheetIssue"][];
+            lastError: {
+                code: string;
+                message: string;
+                details?: components["schemas"]["ErrorDetails"];
+            } | null;
+            result: {
+                id: components["schemas"]["Id"];
+                number?: string;
+                version?: components["schemas"]["Version"];
+            } | null;
+        };
+        TransferImportBatch: {
+            id: components["schemas"]["Id"];
+            kind: components["schemas"]["SpreadsheetKind"];
+            status: components["schemas"]["TransferImportStatus"];
+            version: components["schemas"]["Version"];
+            fileName: string;
+            format: components["schemas"]["SpreadsheetFormat"];
+            defaultWarehouseId: components["schemas"]["Id"] | null;
+            createdAt: components["schemas"]["Instant"];
+            updatedAt: components["schemas"]["Instant"];
+            committedAt: components["schemas"]["Instant"] | null;
+            issues: components["schemas"]["SpreadsheetIssue"][];
+            summary: {
+                total: number;
+                pending: number;
+                committed: number;
+                failed: number;
+                /** @description 整个批次中含至少一个 error 级问题的条目数，独立于条目状态及当前分页。 */
+                blocked: number;
+            };
+            items: components["schemas"]["TransferImportItem"][];
+            nextCursor: string | null;
+            sheetName?: string;
+            fileDigest?: string;
+            source?: string;
+        };
+        ArchivedBillSummary: {
+            id: components["schemas"]["Id"];
+            originalNumber: string | null;
+            customerName: string;
+            /** Format: date */
+            billDate: string;
+            totalAmount: components["schemas"]["Money"];
+            remark: string | null;
+            createdAt: components["schemas"]["Instant"];
+            batchId: components["schemas"]["Id"];
+            hasLines: boolean;
+        };
+        ArchivedBillLine: {
+            id: components["schemas"]["Id"];
+            sourceRow: number;
+            productName: string | null;
+            unit: string | null;
+            quantity: string | null;
+            unitPrice: components["schemas"]["UnitPrice"] | null;
+            lineAmount: components["schemas"]["Money"] | null;
+        };
+        ArchivedBillPage: {
+            items: components["schemas"]["ArchivedBillSummary"][];
+            nextCursor: string | null;
+        };
+        ArchivedBillDetail: {
+            id: components["schemas"]["Id"];
+            originalNumber: string | null;
+            customerName: string;
+            /** Format: date */
+            billDate: string;
+            totalAmount: components["schemas"]["Money"];
+            remark: string | null;
+            createdAt: components["schemas"]["Instant"];
+            batchId: components["schemas"]["Id"];
+            hasLines: boolean;
+            lines: components["schemas"]["ArchivedBillLine"][];
+        };
+        ProductImportData: {
+            productCode?: string;
+            productName?: string;
+            baseUnit?: string;
+            barcode?: string;
+            specification?: string;
+            brand?: string;
+            defaultSalePrice?: components["schemas"]["UnitPrice"];
+            defaultPurchasePrice?: components["schemas"]["UnitPrice"];
+            generatedProductCode: boolean;
+            category?: string;
+            wholesalePrice?: components["schemas"]["UnitPrice"];
+            keyAccountPrice?: components["schemas"]["UnitPrice"];
+        };
+        ArchivedBillImportLine: {
+            sourceRow: number;
+            productName?: string;
+            unit?: string;
+            quantity?: string;
+            unitPrice?: components["schemas"]["UnitPrice"];
+            lineAmount?: components["schemas"]["Money"];
+        };
+        ArchivedBillImportData: {
+            originalNumber?: string;
+            customerName?: string;
+            /** Format: date */
+            billDate?: string;
+            totalAmount?: components["schemas"]["Money"];
+            remark?: string;
+            lines: components["schemas"]["ArchivedBillImportLine"][];
+        };
+        TransferBatchSummary: {
+            id: components["schemas"]["Id"];
+            kind: components["schemas"]["SpreadsheetKind"];
+            status: components["schemas"]["TransferImportStatus"];
+            version: components["schemas"]["Version"];
+            fileName: string;
+            format: components["schemas"]["SpreadsheetFormat"];
+            defaultWarehouseId: components["schemas"]["Id"] | null;
+            createdAt: components["schemas"]["Instant"];
+            updatedAt: components["schemas"]["Instant"];
+            committedAt: components["schemas"]["Instant"] | null;
+            sheetName: string;
+            fileDigest: string;
+            source: string;
+        };
+        TransferBatchPage: {
+            items: components["schemas"]["TransferBatchSummary"][];
+            nextCursor: string | null;
+        };
+        ReportCoverage: {
+            legacyIntervals: {
+                source: string;
+                batchId: components["schemas"]["Id"];
+                start: components["schemas"]["Instant"];
+                end: components["schemas"]["Instant"];
+                cutoverAt: components["schemas"]["Instant"];
+            }[];
+            unconvertedLines: components["schemas"]["Quantity"];
+            missingAmounts: components["schemas"]["Quantity"];
+            missingCosts: components["schemas"]["Quantity"];
+            historyGaps: boolean;
+            impreciseDateLines?: components["schemas"]["Quantity"];
+        };
+        PurchaseSummaryRow: {
+            supplierId: components["schemas"]["Id"] | null;
+            supplierName: string | null;
+            purchaseAmount: components["schemas"]["Money"];
+            returnAmount: components["schemas"]["Money"];
+            netPurchaseAmount: components["schemas"]["SignedMoney"];
+            purchaseCount: components["schemas"]["Quantity"];
+        };
+        Report_purchase_summary: {
+            id: components["schemas"]["Id"];
+            /** @constant */
+            kind: "purchase_summary";
+            normalizedQuery: components["schemas"]["ReportQuery"];
+            asOf: components["schemas"]["Instant"];
+            generatedAt: components["schemas"]["Instant"];
+            sourceWatermark: string;
+            /** @constant */
+            timezone: "Asia/Shanghai";
+            currentPeriod: {
+                start: components["schemas"]["Instant"];
+                end: components["schemas"]["Instant"];
+                incomplete: boolean;
+            } | null;
+            baselinePeriod: {
+                start: components["schemas"]["Instant"];
+                end: components["schemas"]["Instant"];
+            } | null;
+            nextCursor: string | null;
+            rows: components["schemas"]["PurchaseSummaryRow"][];
+            coverage?: components["schemas"]["ReportCoverage"];
+        };
+        SalesRankingRow: {
+            /** @enum {string} */
+            dimension: "customer" | "product";
+            entityId: components["schemas"]["Id"] | null;
+            name: string;
+            netSalesAmount: components["schemas"]["SignedMoney"];
+            orderCount: components["schemas"]["Quantity"];
+            netQuantityBase: components["schemas"]["SignedQuantity"] | null;
+            baseUnitName: string | null;
+            unconvertedLines: components["schemas"]["Quantity"];
+        };
+        Report_sales_ranking: {
+            id: components["schemas"]["Id"];
+            /** @constant */
+            kind: "sales_ranking";
+            normalizedQuery: components["schemas"]["ReportQuery"];
+            asOf: components["schemas"]["Instant"];
+            generatedAt: components["schemas"]["Instant"];
+            sourceWatermark: string;
+            /** @constant */
+            timezone: "Asia/Shanghai";
+            currentPeriod: {
+                start: components["schemas"]["Instant"];
+                end: components["schemas"]["Instant"];
+                incomplete: boolean;
+            } | null;
+            baselinePeriod: {
+                start: components["schemas"]["Instant"];
+                end: components["schemas"]["Instant"];
+            } | null;
+            nextCursor: string | null;
+            rows: components["schemas"]["SalesRankingRow"][];
+            coverage?: components["schemas"]["ReportCoverage"];
+        };
+        PriceTrendRow: {
+            productId: components["schemas"]["Id"];
+            productName: string;
+            baseUnitName: string;
+            periodStart: components["schemas"]["Instant"];
+            /** @enum {string} */
+            kind: "sale" | "purchase";
+            amount: components["schemas"]["Money"];
+            quantityBase: components["schemas"]["Quantity"];
+            averageBasePrice: components["schemas"]["UnitPrice"] | null;
+            unconvertedLines: components["schemas"]["Quantity"];
+        };
+        Report_price_trend: {
+            id: components["schemas"]["Id"];
+            /** @constant */
+            kind: "price_trend";
+            normalizedQuery: components["schemas"]["ReportQuery"];
+            asOf: components["schemas"]["Instant"];
+            generatedAt: components["schemas"]["Instant"];
+            sourceWatermark: string;
+            /** @constant */
+            timezone: "Asia/Shanghai";
+            currentPeriod: {
+                start: components["schemas"]["Instant"];
+                end: components["schemas"]["Instant"];
+                incomplete: boolean;
+            } | null;
+            baselinePeriod: {
+                start: components["schemas"]["Instant"];
+                end: components["schemas"]["Instant"];
+            } | null;
+            nextCursor: string | null;
+            rows: components["schemas"]["PriceTrendRow"][];
+            coverage?: components["schemas"]["ReportCoverage"];
+        };
+        InventoryMovementRow: {
+            /** @enum {string} */
+            origin: "legacy" | "current";
+            eventId: components["schemas"]["Id"];
+            at: components["schemas"]["Instant"];
+            kind: string;
+            productId: components["schemas"]["Id"] | null;
+            productName: string;
+            warehouseId: components["schemas"]["Id"] | null;
+            batchId: components["schemas"]["Id"] | null;
+            quantityDeltaBase: components["schemas"]["SignedQuantity"] | null;
+            costDelta: components["schemas"]["SignedMoney"] | null;
+            /** Format: date */
+            businessDate?: string;
+        };
+        Report_inventory_movements: {
+            id: components["schemas"]["Id"];
+            /** @constant */
+            kind: "inventory_movements";
+            normalizedQuery: components["schemas"]["ReportQuery"];
+            asOf: components["schemas"]["Instant"];
+            generatedAt: components["schemas"]["Instant"];
+            sourceWatermark: string;
+            /** @constant */
+            timezone: "Asia/Shanghai";
+            currentPeriod: {
+                start: components["schemas"]["Instant"];
+                end: components["schemas"]["Instant"];
+                incomplete: boolean;
+            } | null;
+            baselinePeriod: {
+                start: components["schemas"]["Instant"];
+                end: components["schemas"]["Instant"];
+            } | null;
+            nextCursor: string | null;
+            rows: components["schemas"]["InventoryMovementRow"][];
+            coverage?: components["schemas"]["ReportCoverage"];
+        };
+        SupplierCashFlowRow: {
+            /** @enum {string} */
+            origin: "legacy" | "current";
+            eventId: components["schemas"]["Id"];
+            at: components["schemas"]["Instant"];
+            supplierId: components["schemas"]["Id"];
+            supplierName: string;
+            /** @enum {string} */
+            kind: "payment" | "refund" | "payment_reversal" | "refund_reversal";
+            amount: components["schemas"]["Money"];
+            /** Format: date */
+            businessDate?: string;
+        };
+        Report_supplier_cash_flow: {
+            id: components["schemas"]["Id"];
+            /** @constant */
+            kind: "supplier_cash_flow";
+            normalizedQuery: components["schemas"]["ReportQuery"];
+            asOf: components["schemas"]["Instant"];
+            generatedAt: components["schemas"]["Instant"];
+            sourceWatermark: string;
+            /** @constant */
+            timezone: "Asia/Shanghai";
+            currentPeriod: {
+                start: components["schemas"]["Instant"];
+                end: components["schemas"]["Instant"];
+                incomplete: boolean;
+            } | null;
+            baselinePeriod: {
+                start: components["schemas"]["Instant"];
+                end: components["schemas"]["Instant"];
+            } | null;
+            nextCursor: string | null;
+            rows: components["schemas"]["SupplierCashFlowRow"][];
+            coverage?: components["schemas"]["ReportCoverage"];
         };
     };
     responses: {
@@ -2975,6 +4985,7 @@ export interface operations {
                 warehouseId?: components["schemas"]["Id"];
                 inStockOnly?: boolean;
                 historyCustomerId?: components["schemas"]["Id"];
+                /** @description 精确匹配所绑定的商品单位。默认只匹配启用的商品及包装，includeInactive=true 供档案核对。 */
                 barcode?: string;
             };
             header?: never;
@@ -5963,6 +7974,1970 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PrintBatch"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    listPackagingCandidates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                productId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PackagingCandidates"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    createPackagingCandidate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 由 GET /auth/session 获取，登录与后续写请求均验证。 */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description 每次业务意图使用新键，完全相同请求重试沿用原键；已失败后改变正文也必须新键。 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                productId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PackagingCandidateInput"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            201: {
+                headers: {
+                    "X-Request-Id"?: string;
+                    /** @description true 表示已完成请求的原结果重放 */
+                    "Idempotency-Replayed"?: boolean;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PackagingCandidate"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    approvePackagingCandidate: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 由 GET /auth/session 获取，登录与后续写请求均验证。 */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description 每次业务意图使用新键，完全相同请求重试沿用原键；已失败后改变正文也必须新键。 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                productId: components["schemas"]["Id"];
+                candidateId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PackagingApproval"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "X-Request-Id"?: string;
+                    /** @description true 表示已完成请求的原结果重放 */
+                    "Idempotency-Replayed"?: boolean;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PackagingCandidate"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    listSuppliers: {
+        parameters: {
+            query?: {
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+                q?: string;
+                active?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupplierPage"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    createSupplier: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 由 GET /auth/session 获取，登录与后续写请求均验证。 */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description 每次业务意图使用新键，完全相同请求重试沿用原键；已失败后改变正文也必须新键。 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SupplierCreate"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            201: {
+                headers: {
+                    "X-Request-Id"?: string;
+                    "Idempotency-Replayed"?: boolean;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Supplier"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    getSupplier: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                supplierId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Supplier"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    updateSupplier: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 由 GET /auth/session 获取，登录与后续写请求均验证。 */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description 每次业务意图使用新键，完全相同请求重试沿用原键；已失败后改变正文也必须新键。 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                supplierId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SupplierUpdate"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "X-Request-Id"?: string;
+                    "Idempotency-Replayed"?: boolean;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Supplier"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    getPurchaseQuote: {
+        parameters: {
+            query: {
+                productId: components["schemas"]["Id"];
+                unitId: components["schemas"]["Id"];
+            };
+            header?: never;
+            path: {
+                supplierId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PurchaseQuote"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    listPurchases: {
+        parameters: {
+            query?: {
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+                supplierId?: components["schemas"]["Id"];
+                warehouseId?: components["schemas"]["Id"];
+                productId?: components["schemas"]["Id"];
+                number?: string;
+                from?: components["schemas"]["Instant"];
+                to?: components["schemas"]["Instant"];
+                status?: "draft" | "confirmed";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PurchasePage"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    createPurchase: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 由 GET /auth/session 获取，登录与后续写请求均验证。 */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description 每次业务意图使用新键，完全相同请求重试沿用原键；已失败后改变正文也必须新键。 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PurchaseInput"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            201: {
+                headers: {
+                    "X-Request-Id"?: string;
+                    "Idempotency-Replayed"?: boolean;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Purchase"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    getPurchase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                purchaseId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Purchase"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    updatePurchase: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 由 GET /auth/session 获取，登录与后续写请求均验证。 */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description 每次业务意图使用新键，完全相同请求重试沿用原键；已失败后改变正文也必须新键。 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                purchaseId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PurchaseUpdate"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "X-Request-Id"?: string;
+                    "Idempotency-Replayed"?: boolean;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Purchase"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    confirmPurchase: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 由 GET /auth/session 获取，登录与后续写请求均验证。 */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description 每次业务意图使用新键，完全相同请求重试沿用原键；已失败后改变正文也必须新键。 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                purchaseId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PurchaseConfirm"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            201: {
+                headers: {
+                    "X-Request-Id"?: string;
+                    "Idempotency-Replayed"?: boolean;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Purchase"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    copyPurchase: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 由 GET /auth/session 获取，登录与后续写请求均验证。 */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description 每次业务意图使用新键，完全相同请求重试沿用原键；已失败后改变正文也必须新键。 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                purchaseId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VersionInput"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            201: {
+                headers: {
+                    "X-Request-Id"?: string;
+                    "Idempotency-Replayed"?: boolean;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Purchase"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    returnPurchase: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 由 GET /auth/session 获取，登录与后续写请求均验证。 */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description 每次业务意图使用新键，完全相同请求重试沿用原键；已失败后改变正文也必须新键。 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                purchaseId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PurchaseReturnInput"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            201: {
+                headers: {
+                    "X-Request-Id"?: string;
+                    "Idempotency-Replayed"?: boolean;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PurchaseReturn"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    listPurchaseReturns: {
+        parameters: {
+            query?: {
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+                supplierId?: components["schemas"]["Id"];
+                warehouseId?: components["schemas"]["Id"];
+                productId?: components["schemas"]["Id"];
+                number?: string;
+                from?: components["schemas"]["Instant"];
+                to?: components["schemas"]["Instant"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PurchaseReturnPage"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    createPurchaseReturn: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 由 GET /auth/session 获取，登录与后续写请求均验证。 */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description 每次业务意图使用新键，完全相同请求重试沿用原键；已失败后改变正文也必须新键。 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PurchaseReturnInput"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            201: {
+                headers: {
+                    "X-Request-Id"?: string;
+                    "Idempotency-Replayed"?: boolean;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PurchaseReturn"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    getPurchaseReturn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                returnId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PurchaseReturn"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    getSupplierBalance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                supplierId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupplierBalance"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    getSupplierUnpaid: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                supplierId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupplierLedger"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    getSupplierLedger: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                supplierId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupplierLedger"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    recordSupplierOpening: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 由 GET /auth/session 获取，登录与后续写请求均验证。 */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description 每次业务意图使用新键，完全相同请求重试沿用原键；已失败后改变正文也必须新键。 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                supplierId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SupplierOpening"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            201: {
+                headers: {
+                    "X-Request-Id"?: string;
+                    "Idempotency-Replayed"?: boolean;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupplierBalance"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    recordSupplierPayment: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 由 GET /auth/session 获取，登录与后续写请求均验证。 */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description 每次业务意图使用新键，完全相同请求重试沿用原键；已失败后改变正文也必须新键。 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                supplierId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SupplierPayment"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            201: {
+                headers: {
+                    "X-Request-Id"?: string;
+                    "Idempotency-Replayed"?: boolean;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupplierBalance"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    recordSupplierRefund: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 由 GET /auth/session 获取，登录与后续写请求均验证。 */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description 每次业务意图使用新键，完全相同请求重试沿用原键；已失败后改变正文也必须新键。 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                supplierId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SupplierRefund"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            201: {
+                headers: {
+                    "X-Request-Id"?: string;
+                    "Idempotency-Replayed"?: boolean;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupplierBalance"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    applySupplierBalance: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 由 GET /auth/session 获取，登录与后续写请求均验证。 */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description 每次业务意图使用新键，完全相同请求重试沿用原键；已失败后改变正文也必须新键。 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                supplierId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SupplierApply"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            201: {
+                headers: {
+                    "X-Request-Id"?: string;
+                    "Idempotency-Replayed"?: boolean;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupplierBalance"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    reverseSupplierCash: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 由 GET /auth/session 获取，登录与后续写请求均验证。 */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description 每次业务意图使用新键，完全相同请求重试沿用原键；已失败后改变正文也必须新键。 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                supplierId: components["schemas"]["Id"];
+                entryId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SupplierReverse"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            201: {
+                headers: {
+                    "X-Request-Id"?: string;
+                    "Idempotency-Replayed"?: boolean;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupplierBalance"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    listSupplierStatements: {
+        parameters: {
+            query?: {
+                month?: string;
+            };
+            header?: never;
+            path: {
+                supplierId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupplierStatements"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    createSupplierStatement: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 由 GET /auth/session 获取，登录与后续写请求均验证。 */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description 每次业务意图使用新键，完全相同请求重试沿用原键；已失败后改变正文也必须新键。 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                supplierId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SupplierStatementInput"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            201: {
+                headers: {
+                    "X-Request-Id"?: string;
+                    "Idempotency-Replayed"?: boolean;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupplierStatement"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    listLegacyDocuments: {
+        parameters: {
+            query?: {
+                source?: string;
+                kind?: "sale" | "purchase" | "sale_return" | "purchase_return" | "receipt" | "payment" | "other_in" | "other_out" | "assembly" | "transfer" | "adjustment" | "stock" | "customer_balance" | "supplier_balance";
+                originalNo?: string;
+                from?: string;
+                to?: string;
+                partyName?: string;
+                customerId?: components["schemas"]["Id"];
+                supplierId?: components["schemas"]["Id"];
+                productId?: components["schemas"]["Id"];
+                warehouseId?: components["schemas"]["Id"];
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegacyPageAdmin"] | components["schemas"]["LegacyPagePublic"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    getLegacyDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                legacyDocumentId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegacyDocumentAdmin"] | components["schemas"]["LegacyDocumentPublic"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    reviewLegacyLine: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 由 GET /auth/session 获取，登录与后续写请求均验证。 */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description 每次业务意图使用新键，完全相同请求重试沿用原键；已失败后改变正文也必须新键。 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                legacyDocumentId: components["schemas"]["Id"];
+                lineId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LegacyReviewInput"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            201: {
+                headers: {
+                    "X-Request-Id"?: string;
+                    /** @description true 表示已完成请求的原结果重放 */
+                    "Idempotency-Replayed"?: boolean;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegacyLineAdmin"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    copyLegacyDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                legacyDocumentId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegacyCopy"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    getLegacyPrintData: {
+        parameters: {
+            query?: {
+                templateVersionId?: components["schemas"]["Id"];
+                jobId?: components["schemas"]["Id"];
+            };
+            header?: never;
+            path: {
+                legacyDocumentId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegacyPrintData"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    listLegacyPrintJobs: {
+        parameters: {
+            query?: {
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                legacyDocumentId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegacyPrintPage"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    createLegacyPrintJob: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 由 GET /auth/session 获取，登录与后续写请求均验证。 */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description 每次业务意图使用新键，完全相同请求重试沿用原键；已失败后改变正文也必须新键。 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                legacyDocumentId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LegacyPrintInput"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            201: {
+                headers: {
+                    "X-Request-Id"?: string;
+                    /** @description true 表示已完成请求的原结果重放 */
+                    "Idempotency-Replayed"?: boolean;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegacyPrintJob"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    setLegacyPrintStatus: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 由 GET /auth/session 获取，登录与后续写请求均验证。 */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description 每次业务意图使用新键，完全相同请求重试沿用原键；已失败后改变正文也必须新键。 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                jobId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PrintStatusInput"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "X-Request-Id"?: string;
+                    /** @description true 表示已完成请求的原结果重放 */
+                    "Idempotency-Replayed"?: boolean;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegacyPrintJob"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    listCustomerOpeningItems: {
+        parameters: {
+            query?: {
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                customerId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerOpeningItemPage"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    createIndependentReturn: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 由 GET /auth/session 获取，登录与后续写请求均验证。 */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description 每次业务意图使用新键，完全相同请求重试沿用原键；已失败后改变正文也必须新键。 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IndependentReturnInput"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            201: {
+                headers: {
+                    "X-Request-Id"?: string;
+                    /** @description true 表示已完成请求的原结果重放 */
+                    "Idempotency-Replayed"?: boolean;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IndependentReturn"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    getIndependentReturn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                returnId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IndependentReturn"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    disposeIndependentReturn: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 由 GET /auth/session 获取，登录与后续写请求均验证。 */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description 每次业务意图使用新键，完全相同请求重试沿用原键；已失败后改变正文也必须新键。 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                returnId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IndependentDispositionInput"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            201: {
+                headers: {
+                    "X-Request-Id"?: string;
+                    /** @description true 表示已完成请求的原结果重放 */
+                    "Idempotency-Replayed"?: boolean;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IndependentReturn"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    downloadTransferTemplate: {
+        parameters: {
+            query: {
+                format: components["schemas"]["SpreadsheetFormat"];
+            };
+            header?: never;
+            path: {
+                kind: components["schemas"]["SpreadsheetKind"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "X-Request-Id"?: string;
+                    "Content-Disposition"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    listTransferImports: {
+        parameters: {
+            query?: {
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransferBatchPage"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    previewTransferImport: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 由 GET /auth/session 获取，登录与后续写请求均验证。 */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description 每次业务意图使用新键，完全相同请求重试沿用原键；已失败后改变正文也必须新键。 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreviewTransferImportInput"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            201: {
+                headers: {
+                    "X-Request-Id"?: string;
+                    /** @description true 表示已完成请求的原结果重放 */
+                    "Idempotency-Replayed"?: boolean;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransferImportBatch"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            413: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    getTransferImport: {
+        parameters: {
+            query?: {
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                batchId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransferImportBatch"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    commitTransferImport: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 由 GET /auth/session 获取，登录与后续写请求均验证。 */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description 每次业务意图使用新键，完全相同请求重试沿用原键；已失败后改变正文也必须新键。 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                batchId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransferVersionInput"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "X-Request-Id"?: string;
+                    /** @description true 表示已完成请求的原结果重放 */
+                    "Idempotency-Replayed"?: boolean;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransferImportBatch"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    editTransferOrder: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 由 GET /auth/session 获取，登录与后续写请求均验证。 */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description 每次业务意图使用新键，完全相同请求重试沿用原键；已失败后改变正文也必须新键。 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                batchId: components["schemas"]["Id"];
+                itemId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EditTransferOrderInput"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "X-Request-Id"?: string;
+                    /** @description true 表示已完成请求的原结果重放 */
+                    "Idempotency-Replayed"?: boolean;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransferImportItem"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    confirmTransferOrder: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 由 GET /auth/session 获取，登录与后续写请求均验证。 */
+                "X-CSRF-Token": components["parameters"]["CsrfToken"];
+                /** @description 每次业务意图使用新键，完全相同请求重试沿用原键；已失败后改变正文也必须新键。 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                batchId: components["schemas"]["Id"];
+                itemId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransferVersionInput"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "X-Request-Id"?: string;
+                    /** @description true 表示已完成请求的原结果重放 */
+                    "Idempotency-Replayed"?: boolean;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransferImportItem"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    listArchivedBills: {
+        parameters: {
+            query?: {
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+                customerName?: string;
+                originalNumber?: string;
+                dateFrom?: string;
+                dateTo?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArchivedBillPage"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    getArchivedBill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArchivedBillDetail"];
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    exportProducts: {
+        parameters: {
+            query: {
+                format: components["schemas"]["SpreadsheetFormat"];
+                q?: string;
+                includeInactive?: boolean;
+                warehouseId?: components["schemas"]["Id"];
+                inStockOnly?: boolean;
+                historyCustomerId?: components["schemas"]["Id"];
+                /** @description 精确匹配所绑定的商品单位。默认只匹配启用的商品及包装，includeInactive=true 供档案核对。 */
+                barcode?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "X-Request-Id"?: string;
+                    "Content-Disposition"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    exportOrders: {
+        parameters: {
+            query: {
+                format: components["schemas"]["SpreadsheetFormat"];
+                view: components["schemas"]["SpreadsheetView"];
+                q?: string;
+                status?: "draft" | "confirmed" | "voided";
+                customerId?: components["schemas"]["Id"];
+                from?: components["schemas"]["Instant"];
+                to?: components["schemas"]["Instant"];
+                productId?: components["schemas"]["Id"];
+                /** @description 查询快照商品名称或编码。 */
+                product?: string;
+                /** @description 订单匹配任意行，商品明细只返回所选仓库。 */
+                warehouseId?: components["schemas"]["Id"];
+                /** @description 模糊匹配订单客户名称快照。 */
+                customerName?: string;
+                /** @description 模糊匹配商品行仓库名称快照。订单匹配任意行，明细只返回命中行。 */
+                warehouseName?: string;
+                /** @description 按单号查找。 */
+                orderNo?: string;
+                /** @description 未打印包含待重打。 */
+                printStatus?: "printed" | "unprinted" | "reprint_required";
+                /** @description 仅管理员可用，排除草稿和作废单。 */
+                paymentStatus?: "unpaid" | "partial" | "settled";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "X-Request-Id"?: string;
+                    "Content-Disposition"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                };
+            };
+            400: components["responses"]["ApiError"];
+            401: components["responses"]["ApiError"];
+            403: components["responses"]["ApiError"];
+            404: components["responses"]["ApiError"];
+            409: components["responses"]["ApiError"];
+            422: components["responses"]["ApiError"];
+            429: components["responses"]["ApiError"];
+            503: components["responses"]["ApiError"];
+        };
+    };
+    exportArchivedBills: {
+        parameters: {
+            query: {
+                format: components["schemas"]["SpreadsheetFormat"];
+                view: components["schemas"]["SpreadsheetView"];
+                customerName?: string;
+                originalNumber?: string;
+                dateFrom?: string;
+                dateTo?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "X-Request-Id"?: string;
+                    "Content-Disposition"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
                 };
             };
             400: components["responses"]["ApiError"];

@@ -190,11 +190,16 @@ export function CustomerPickerModal({
                         transition: 'background-color 0.1s',
                       }}
                     >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2px' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2px', gap: '6px' }}>
                         <span style={{ fontWeight: 600, fontSize: '13px', color: isSelected ? 'var(--accent)' : 'var(--text-main)' }}>
                           {c.name}
                         </span>
-                        <span className="badge badge-default" style={{ fontSize: '11px' }}>{c.code}</span>
+                        <span style={{ display: 'inline-flex', gap: '4px', alignItems: 'center' }}>
+                          <span className="badge badge-info" style={{ fontSize: '10px' }}>
+                            {c.priceTier === 'key_account' ? '大客户' : c.priceTier === 'wholesale' ? '批发' : '零售'}
+                          </span>
+                          <span className="badge badge-default" style={{ fontSize: '11px' }}>{c.code}</span>
+                        </span>
                       </div>
                       <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
                         联系人: {c.contactName || '无'} {c.phone ? `· ${c.phone}` : ''}

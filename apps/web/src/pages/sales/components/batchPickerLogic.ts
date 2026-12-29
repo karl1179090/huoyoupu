@@ -1,4 +1,10 @@
-import type { Address, AddressSnapshot, Batch, Unit } from '../../../api/types.js';
+import { normalizePackageQuantity, toBaseQuantity } from '@huoyoupu/money';
+import type { Address, AddressSnapshot, Batch, PackageQuantity, PriceQuote, Unit } from '../../../api/types.js';
+
+export interface PriceConflictState {
+  message: string;
+  quote: PriceQuote;
+}
 
 export interface PickerLineItem {
   clientLineId: string;
@@ -9,11 +15,18 @@ export interface PickerLineItem {
   specification?: string;
   warehouseId: string;
   unitId: string;
-  quantity: number;
+  quantity: PackageQuantity;
   quantityRaw: string;
+  quantityBase?: number;
   quantityError?: string;
   unitPrice: string;
   priceEdited?: boolean;
+  pricePatched?: boolean;
+  priceOrigin?: 'auto' | 'manual' | 'gift' | 'import';
+  priceVersion?: string;
+  priceQuote?: PriceQuote;
+  priceConflict?: PriceConflictState;
+  copyIssues?: string[];
   allocationMode: 'auto' | 'manual';
   batchSelections: { batchId: string; quantityBase: number }[];
   batchSelectionsRaw?: Record<string, string>;
@@ -27,20 +40,65 @@ export interface PickerLineItem {
   returnedQuantityBase?: number;
 }
 
+export function trimTrailingZerosPrice(value: string): string {
+  return value.replace(/(\.\d{2}\d*?)0+$/, '$1');
+}
+
+export function getLineMultiplier(line: Pick<PickerLineItem, 'units' | 'unitId'>): number {
+  const unit = line.units.find(u => u.id === line.unitId) || line.units[0];
+  return unit?.multiplierBase || 1;
+}
+
 /**
- * Validates a raw quantity string, strictly enforcing positive integer.
- * Rejects decimals (1.5, 2.35), negatives, non-numeric, 0, or safe integer overflow.
+ * Computes integer base quantity for a line from its package quantity and unit multiplier.
+ * Returns null if the line quantity is invalid or cannot divide into a positive integer base quantity.
  */
-export function validateQuantityInput(raw: string): { quantity: number; quantityError?: string } {
+export function computeTargetBaseQuantity(line: Pick<PickerLineItem, 'quantityRaw' | 'quantity' | 'units' | 'unitId'>): number | null {
+  const multiplier = getLineMultiplier(line);
+  try {
+    const raw = line.quantityRaw !== undefined ? line.quantityRaw.trim() : String(line.quantity);
+    if (!raw || raw === '0') return null;
+    return Number(toBaseQuantity(raw, multiplier));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Validates a raw package quantity string against a unit's multiplierBase.
+ * Accepts positive safe integers or positive decimal strings ONLY when
+ * `quantity * multiplierBase` is an exact positive safe integer (no rounding).
+ */
+export function validateQuantityInput(
+  raw: string,
+  multiplier = 1
+): { quantity: PackageQuantity; quantityBase: number; quantityError?: string } {
   const trimmed = raw.trim();
-  if (!/^[1-9]\d*$/.test(trimmed)) {
-    return { quantity: 0, quantityError: '数量必须为正整数' };
+  if (!trimmed) {
+    return { quantity: 0, quantityBase: 0, quantityError: multiplier > 1 ? `按 1:${multiplier} 换算基础量必须为正整数` : '数量必须为正整数' };
   }
-  const val = Number(trimmed);
-  if (!Number.isSafeInteger(val)) {
-    return { quantity: 0, quantityError: '数量超出有效范围' };
+  try {
+    const normalized = normalizePackageQuantity(trimmed);
+    const base = toBaseQuantity(trimmed, multiplier);
+    return { quantity: normalized, quantityBase: Number(base), quantityError: undefined };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : '';
+    if (msg === 'Fractional base quantity') {
+      return {
+        quantity: 0,
+        quantityBase: 0,
+        quantityError: multiplier === 1 ? '数量必须为正整数' : `按 1:${multiplier} 换算基础量必须为正整数（无法整除）`,
+      };
+    }
+    if (msg === 'Quantity out of range') {
+      return { quantity: 0, quantityBase: 0, quantityError: '数量超出有效范围' };
+    }
+    return {
+      quantity: 0,
+      quantityBase: 0,
+      quantityError: multiplier === 1 ? '数量必须为正整数' : '数量须为正整数或可整除的小数',
+    };
   }
-  return { quantity: val, quantityError: undefined };
 }
 
 /**
@@ -136,11 +194,14 @@ export function validateSession(
   for (let i = 0; i < sessionLines.length; i++) {
     const line = sessionLines[i]!;
     const rowNum = i + 1;
-    if (line.quantityError || line.quantity <= 0) {
-      errors.push(`第${rowNum}行 [${line.productName}] 数量不合法（必须为正整数）`);
+    const multiplier = getLineMultiplier(line);
+    const qCheck = validateQuantityInput(line.quantityRaw, multiplier);
+    if (line.quantityError || qCheck.quantityError || qCheck.quantityBase <= 0) {
+      errors.push(`第${rowNum}行 [${line.productName}] ${line.quantityError || qCheck.quantityError || '数量不合法'}`);
     }
-    if (!/^\d+(\.\d{1,6})?$/.test(line.unitPrice.trim()) || Number(line.unitPrice) < 0) {
-      errors.push(`第${rowNum}行 [${line.productName}] 单价格式不正确`);
+    const trimmedPrice = line.unitPrice.trim();
+    if (!trimmedPrice || !/^(0|[1-9]\d{0,13})(\.\d{1,6})?$/.test(trimmedPrice)) {
+      errors.push(`第${rowNum}行 [${line.productName}] ${line.priceQuote?.status === 'selection_required' ? '存在同日多价，请选择参考价或手填' : '单价不能为空且须为非负数（最多六位小数）'}`);
     }
 
     if (line.allocationMode === 'manual') {
@@ -149,15 +210,15 @@ export function validateSession(
         errors.push(`第${rowNum}行 [${line.productName}] 批次分配数量错误: ${errList[0]}`);
       }
 
-      const currentUnit = line.units.find(u => u.id === line.unitId) || line.units[0];
-      const multiplier = currentUnit?.multiplierBase || 1;
-      const targetBaseQty = line.quantity * multiplier;
+      const targetBaseQty = qCheck.quantityBase;
       const allocatedBaseQty = line.batchSelections.reduce((acc, b) => acc + b.quantityBase, 0);
 
-      if (allocatedBaseQty < targetBaseQty) {
-        errors.push(`第${rowNum}行 [${line.productName}] 手动批次分配不足（需分配${targetBaseQty}，当前${allocatedBaseQty}）`);
-      } else if (allocatedBaseQty > targetBaseQty) {
-        errors.push(`第${rowNum}行 [${line.productName}] 手动批次分配超配（需分配${targetBaseQty}，当前${allocatedBaseQty}）`);
+      if (targetBaseQty > 0) {
+        if (allocatedBaseQty < targetBaseQty) {
+          errors.push(`第${rowNum}行 [${line.productName}] 手动批次分配不足（需分配${targetBaseQty}，当前${allocatedBaseQty}）`);
+        } else if (allocatedBaseQty > targetBaseQty) {
+          errors.push(`第${rowNum}行 [${line.productName}] 手动批次分配超配（需分配${targetBaseQty}，当前${allocatedBaseQty}）`);
+        }
       }
 
       const batchKey = `${line.productId}:${line.warehouseId}`;
@@ -184,12 +245,13 @@ export function validateSession(
  */
 export function hasLineErrors(lines: PickerLineItem[]): boolean {
   return lines.some(l => {
-    if (l.quantityError || l.quantity <= 0) return true;
+    if (!l.productId || !l.unitId || !l.warehouseId) return true;
+    const multiplier = getLineMultiplier(l);
+    const qCheck = validateQuantityInput(l.quantityRaw, multiplier);
+    if (l.quantityError || qCheck.quantityError || qCheck.quantityBase <= 0) return true;
     if (l.allocationMode === 'manual') {
       if (l.batchSelectionErrors && Object.keys(l.batchSelectionErrors).length > 0) return true;
-      const currentUnit = l.units.find(u => u.id === l.unitId) || l.units[0];
-      const multiplier = currentUnit?.multiplierBase || 1;
-      const targetBaseQty = l.quantity * multiplier;
+      const targetBaseQty = qCheck.quantityBase;
       const allocatedBaseQty = l.batchSelections.reduce((acc, b) => acc + b.quantityBase, 0);
       if (allocatedBaseQty !== targetBaseQty) return true;
     }
@@ -221,12 +283,64 @@ export function getAddressPayload(
  * Strictly preserves the user's manual price if `priceEdited` is true,
  * or if the response unit does not match current line unit.
  */
+export const QUOTE_SOURCE_LABELS: Record<PriceQuote['source'], string> = {
+  history: '本店最近成交',
+  legacy: '已核实旧单成交',
+  customer_rule: '客户专属价',
+  tier: '客户等级价',
+  default: '默认零售价',
+  manual: '须手填单价',
+  ambiguous: '同日多价请选择',
+};
+
+/**
+ * Applies a customer price quote to a line item.
+ * Strictly preserves the user's manual price if `priceEdited` is true (recording a conflict
+ * prompt instead of silently overwriting), or if the response unit does not match current line unit.
+ */
 export function applyPriceQuoteToLine(
   line: PickerLineItem,
-  quotePrice: string,
-  quoteSource: string,
-  targetUnitId: string
+  quotePriceOrQuote: string | PriceQuote,
+  quoteSourceOrTargetUnitId: string,
+  maybeTargetUnitId?: string
 ): PickerLineItem {
+  if (typeof quotePriceOrQuote !== 'string') {
+    const quote = quotePriceOrQuote;
+    const targetUnitId = quoteSourceOrTargetUnitId;
+    if (line.unitId !== targetUnitId) return line;
+    const formattedPrice = quote.unitPrice ? trimTrailingZerosPrice(quote.unitPrice) : '';
+    const sourceLabel = QUOTE_SOURCE_LABELS[quote.source] ?? quote.source;
+    if (line.priceEdited) {
+      const differs =
+        quote.status !== 'quoted' ||
+        (formattedPrice !== '' && Number(formattedPrice) !== Number(line.unitPrice || '0'));
+      return {
+        ...line,
+        priceQuote: quote,
+        priceConflict: differs
+          ? {
+              message:
+                quote.status === 'quoted'
+                  ? `价格有变化（新报价 ¥${formattedPrice} · ${sourceLabel}），请核价`
+                  : `价格状态已变更（${sourceLabel}），请核价`,
+              quote,
+            }
+          : undefined,
+      };
+    }
+    return {
+      ...line,
+      unitPrice: quote.status === 'quoted' ? formattedPrice : '',
+      priceSource: sourceLabel,
+      priceOrigin: quote.status === 'quoted' ? 'auto' : undefined,
+      priceVersion: quote.priceVersion,
+      priceQuote: quote,
+      priceConflict: undefined,
+    };
+  }
+  const quotePrice = quotePriceOrQuote;
+  const quoteSource = quoteSourceOrTargetUnitId;
+  const targetUnitId = maybeTargetUnitId!;
   if (line.priceEdited || line.unitId !== targetUnitId) {
     return line; // Protected: do not overwrite user-customized price
   }
@@ -234,6 +348,8 @@ export function applyPriceQuoteToLine(
     ...line,
     unitPrice: quotePrice,
     priceSource: quoteSource,
+    priceOrigin: 'auto',
+    priceConflict: undefined,
   };
 }
 

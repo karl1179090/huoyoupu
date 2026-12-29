@@ -12,7 +12,7 @@ test('independent sales acceptance moves only the changed warehouse line and rej
   const product=parseSchema('Product',await post('/api/v1/products',{code:'MOVE-P',name:'换仓商品',baseUnit:{name:'瓶',defaultSalePrice:'8'}}));
   const warehouses=[];for(const code of ['A','B','EMPTY'])warehouses.push(await post('/api/v1/warehouses',{code,name:code}));
   const [a,b,empty]=warehouses;
-  for(const [warehouse,cost]of [[a,'1'],[b,'5']] as const)await post('/api/v1/receipts',{kind:'purchase',warehouseId:warehouse.id,receivedAt:'2026-01-01T00:00:00Z',lines:[{productId:product.id,unitId:product.baseUnitId,quantity:10,unitCost:cost}]});
+  for(const [warehouse,cost]of [[a,'1'],[b,'5']] as const)await post('/api/v1/receipts',{kind:'opening',warehouseId:warehouse.id,receivedAt:'2026-01-01T00:00:00Z',lines:[{productId:product.id,unitId:product.baseUnitId,quantity:10,unitCost:cost}]});
   const draft=await post('/api/v1/orders',{customerId:customer.id,lines:['move','unchanged'].map(clientLineId=>({clientLineId,productId:product.id,warehouseId:a.id,unitId:product.baseUnitId,quantity:2,unitPrice:'8',allocationMode:'auto'})),discountAmount:'0.00',roundOffAmount:'0.00'});
   let order=parseSchema('OrderAdmin',await post(`/api/v1/orders/${draft.id}/confirm`,{expectedVersion:draft.version},200));
   const unchanged=order.lines[1]!;const first=order.lines[0]!;

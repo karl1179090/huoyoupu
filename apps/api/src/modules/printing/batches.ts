@@ -1,3 +1,4 @@
+import {sumPackageQuantities} from '@huoyoupu/money';
 import {randomUUID} from 'node:crypto';
 import type {PoolClient} from 'pg';
 import {projectOrderResponse, type SchemaValue} from '@huoyoupu/contracts';
@@ -94,6 +95,7 @@ export async function previewPrintBatch(
       confirmedAt: row.confirmedAt?.toISOString() ?? null, deliveredAt: row.deliveredAt?.toISOString() ?? null,
       createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString(),
     }),
+    quantityTotal: sumPackageQuantities(row.lines.map(l => l.quantity ?? l.quantityBase)),
     company, templateVersionId: template.id, templateVersionNo: template.versionNo,
     config: template.config, isCurrentOrderRevision: true,
   }));

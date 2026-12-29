@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import type {Pool, PoolClient} from 'pg';
 import {parseSchema, type SchemaValue} from '@huoyoupu/contracts';
-import {allocateDiscount, amountForBaseQuantity, formatMoney, parseMoney, parseUnitPrice, sumQuantities, toBaseQuantity} from '@huoyoupu/money';
+import {allocateDiscount, amountForBaseQuantity, formatMoney, normalizePackageQuantity, parseMoney, parseUnitPrice, sumQuantities, toBaseQuantity} from '@huoyoupu/money';
 import type {OperationContext} from '../../lib/security.js';
 import {AppError} from '../../lib/errors.js';
 import {orderPrintState} from '../printing/state.js';
@@ -31,16 +31,27 @@ export async function lockOrder(client:PoolClient,id:string,expectedVersion?:num
  if(expectedVersion!==undefined&&Number(order.version)!==expectedVersion)throw new AppError('VERSION_CONFLICT',409,'订单已变化，请刷新',{expectedVersion,actualVersion:Number(order.version)});
  return order;
 }
+export function baseCount(value:NewLine['quantity'],multiplier:number):number {
+ try{return Number(toBaseQuantity(value,multiplier));}
+ catch{fail('INVALID_QUANTITY',`数量乘以倍率 ${multiplier} 后须为安全范围内的正整数，请改按基础单位填写`,422);}
+}
 export async function prepareLine(sql:Sql,input:StoredLineInput,id:string=randomUUID(),allowInactive=false):Promise<PreparedLine>{
  const product=await getCatalog(sql,'Product',input.productId);const unit=product.units.find(unit=>unit.id===input.unitId);
  const warehouse=await getCatalog(sql,'Warehouse',input.warehouseId);
  if(!unit)fail('NOT_FOUND','单位不属于该商品',404);
  if(!allowInactive&&(!product.active||!unit.active||!warehouse.active))fail('RELATED_RECORD_CONFLICT','停用商品、单位或仓库不能用于新增交易');
- let quantityBase:number;
- try{quantityBase=Number(toBaseQuantity(input.quantity,unit.multiplierBase));}catch{fail('INVALID_QUANTITY','数量换算超出安全整数范围',422);}
+ return prepareCatalogLine(input,product,unit,warehouse,id);
+}
+
+/** Shared arithmetic for validated catalogue rows, also used by import preflight. */
+export function prepareCatalogLine(input:StoredLineInput,product:SchemaValue<'Product'>,unit:SchemaValue<'Unit'>,warehouse:SchemaValue<'Warehouse'>,id:string=randomUUID()):PreparedLine {
+ const quantityBase=baseCount(input.quantity,unit.multiplierBase);
+ const quantity=normalizePackageQuantity(input.quantity);
+ const priceOrigin=input.priceOrigin??(input.priceVersion?'auto':'manual');
+ if(priceOrigin==='gift'&&parseUnitPrice(input.unitPrice)!==0n)fail('INVALID_REQUEST','赠品成交价必须为零',400);
  const basis=input.pricingBasis??{price:input.unitPrice,multiplier:unit.multiplierBase};
  const subtotal=amountForBaseQuantity(parseUnitPrice(basis.price),BigInt(basis.multiplier),BigInt(quantityBase));
- return {input:{...input},returnedNet:'0.00',returnedSubtotal:'0.00',returnedDiscount:'0.00',returnedCost:'0.00',dto:{id,kind:'normal',readOnly:false,productId:product.id,productCode:product.code,productName:product.name,specification:product.specification,warehouseId:warehouse.id,warehouseName:warehouse.name,unitId:unit.id,unitName:unit.name,quantity:input.quantity,quantityBase,multiplierBase:unit.multiplierBase,unitPrice:input.unitPrice,subtotalAmount:money(subtotal),discountAllocatedAmount:'0.00',netAmount:money(subtotal),returnedQuantityBase:0,remark:input.remark??'',costAmount:'0.00',grossProfit:money(subtotal),allocations:[]}};
+ return {input:{...input,quantity,priceOrigin},returnedNet:'0.00',returnedSubtotal:'0.00',returnedDiscount:'0.00',returnedCost:'0.00',dto:{id,kind:'normal',readOnly:false,productId:product.id,productCode:product.code,productName:product.name,specification:product.specification,warehouseId:warehouse.id,warehouseName:warehouse.name,unitId:unit.id,unitName:unit.name,quantity,quantityBase,multiplierBase:unit.multiplierBase,unitPrice:input.unitPrice,subtotalAmount:money(subtotal),discountAllocatedAmount:'0.00',netAmount:money(subtotal),returnedQuantityBase:0,remark:input.remark??'',costAmount:'0.00',grossProfit:money(subtotal),allocations:[]}};
 }
 /** A transaction owns one PostgreSQL connection; issue its reads sequentially. */
 export async function prepareLines(sql:Sql,inputs:readonly StoredLineInput[]):Promise<PreparedLine[]>{
@@ -93,10 +104,18 @@ export async function getOrder(sql:Sql,id:string,revisionId?:string):Promise<Ord
  const returnAmount=selected===row.current_revision_id&&row.status==='voided'
   ?'0.00':money(sum(lines.map(line=>cents(line.returnedNet))));
  const canReturn=row.status==='confirmed'&&selected===row.current_revision_id;
- const details=lines.map(({dto,returnedNet})=>({
-  ...dto,returnedNetAmount:returnedNet,returnableQuantityBase:canReturn?returnableQuantity(dto):0
+ const isDraftRevision=isDraftOperation(r.operation_kind);
+ const details=lines.map(({dto,input,returnedNet})=>({
+  ...dto,
+  ...(isDraftRevision?{
+   clientLineId:input.clientLineId,allocationMode:input.allocationMode,
+   ...(input.batchSelections?{batchSelections:input.batchSelections}:{})
+  }:{}),
+  ...(input.priceOrigin?{priceOrigin:input.priceOrigin}:{}),
+  ...(input.priceVersion?{priceVersion:input.priceVersion}:{}),
+  returnedNetAmount:returnedNet,returnableQuantityBase:canReturn?returnableQuantity(dto):0
  }));
- return parseSchema('OrderAdmin',{id:row.id,orderNo:row.order_no,status:row.status,version:Number(row.version),revisionId:selected,revisionNo:Number(r.revision_no),customerId:r.customer_id,customerPhone:r.customer_phone_snapshot,issuerName:r.issuer_name_snapshot,deliverySnapshot:r.address_snapshot,confirmedAt:row.confirmed_at?timestamp(row.confirmed_at):null,deliveryStatus:row.delivery_status,deliveredAt:row.delivered_at?timestamp(row.delivered_at):null,subtotalAmount:r.subtotal_amount,discountAmount:r.discount_amount,roundOffAmount:r.round_off_amount,totalAmount:r.total_amount,returnAmount,remark:r.remark,lines:details,...await orderPrintState(sql,id,row.current_revision_id),createdAt:timestamp(row.created_at),updatedAt:timestamp(row.updated_at),costAmount:r.cost_amount,grossProfit:r.gross_profit,accountChanges:[],isDraftRevision:isDraftOperation(r.operation_kind),isCurrentRevision:selected===row.current_revision_id});
+ return parseSchema('OrderAdmin',{id:row.id,orderNo:row.order_no,status:row.status,version:Number(row.version),revisionId:selected,revisionNo:Number(r.revision_no),customerId:r.customer_id,customerPhone:r.customer_phone_snapshot,issuerName:r.issuer_name_snapshot,deliverySnapshot:r.address_snapshot,confirmedAt:row.confirmed_at?timestamp(row.confirmed_at):null,deliveryStatus:row.delivery_status,deliveredAt:row.delivered_at?timestamp(row.delivered_at):null,subtotalAmount:r.subtotal_amount,discountAmount:r.discount_amount,roundOffAmount:r.round_off_amount,totalAmount:r.total_amount,returnAmount,remark:r.remark,lines:details,...await orderPrintState(sql,id,row.current_revision_id),createdAt:timestamp(row.created_at),updatedAt:timestamp(row.updated_at),costAmount:r.cost_amount,grossProfit:r.gross_profit,accountChanges:[],isDraftRevision,isCurrentRevision:selected===row.current_revision_id});
 }
 export async function orderHeader(sql:Sql,revisionId:string):Promise<Header>{
  const r=(await sql.query('SELECT * FROM order_revisions WHERE id=$1',[revisionId])).rows[0];if(!r)fail('NOT_FOUND','订单版本不存在',404);

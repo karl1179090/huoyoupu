@@ -5,6 +5,7 @@ import type {
   Product,
   Customer,
   Warehouse,
+  Supplier,
 } from '../../api/types.js';
 import * as api from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.js';
@@ -68,9 +69,12 @@ export function ReportsPage({
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
+  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [selectedCustomerId, setSelectedCustomerId] = useState<string>('');
   const [selectedProductId, setSelectedProductId] = useState<string>('');
   const [selectedWarehouseId, setSelectedWarehouseId] = useState<string>('');
+  const [selectedSupplierId, setSelectedSupplierId] = useState<string>('');
+  const [groupByChoice, setGroupByChoice] = useState<string>('');
 
   // Results & Loading states
   const [result, setResult] = useState<ReportResult | null>(null);
@@ -144,6 +148,12 @@ export function ReportsPage({
     } else {
       setSelectedWarehouseId('');
     }
+    if (qFilters?.supplierIds && qFilters.supplierIds.length > 0) {
+      setSelectedSupplierId(qFilters.supplierIds[0] || '');
+    } else {
+      setSelectedSupplierId('');
+    }
+    setGroupByChoice(q.groupBy ? q.groupBy.join(',') : '');
   };
 
   // Mount effect: decide whether to hydrate existing run, execute initialQuery, or run default query
@@ -197,17 +207,25 @@ export function ReportsPage({
 
   const loadFilterData = async () => {
     try {
-      const [cRes, pRes, wRes] = await Promise.all([
+      const [cRes, pRes, wRes, sRes] = await Promise.all([
         api.listCustomers({ limit: 100 }),
         api.listProducts({ limit: 100 }),
         api.listWarehouses(),
+        api.listSuppliers({ limit: 100 }).catch(() => ({ items: [] as Supplier[], nextCursor: null })),
       ]);
       setCustomers(cRes.items);
       setProducts(pRes.items);
       setWarehouses(wRes.items);
+      setSuppliers(sRes.items);
     } catch (err: unknown) {
       console.warn('加载基础筛选资料失败', err);
     }
+  };
+
+  const DEFAULT_GROUP_BY: Partial<Record<ReportQuery['kind'], string>> = {
+    purchase_summary: 'supplier',
+    sales_ranking: 'customer',
+    price_trend: 'product,month',
   };
 
   const handleKindChange = (newKind: ReportQuery['kind']) => {
@@ -217,9 +235,13 @@ export function ReportsPage({
     const newCust = allowed.customers ? selectedCustomerId : '';
     const newProd = allowed.products ? selectedProductId : '';
     const newWh = allowed.warehouses ? selectedWarehouseId : '';
+    const newSupp = allowed.suppliers ? selectedSupplierId : '';
     if (!allowed.customers) setSelectedCustomerId('');
     if (!allowed.products) setSelectedProductId('');
     if (!allowed.warehouses) setSelectedWarehouseId('');
+    if (!allowed.suppliers) setSelectedSupplierId('');
+    const nextGroupBy = DEFAULT_GROUP_BY[newKind] ?? '';
+    setGroupByChoice(nextGroupBy);
     let newDecOnly = decreasesOnly;
     let newMinDecQty = minDecreaseQuantityBase;
     let newMinDecPct = minDecreasePercent;
@@ -237,6 +259,8 @@ export function ReportsPage({
       customerId: newCust,
       productId: newProd,
       warehouseId: newWh,
+      supplierId: newSupp,
+      groupByStr: nextGroupBy,
       decreasesOnly: newDecOnly,
       minDecreaseQuantityBase: newMinDecQty,
       minDecreasePercent: newMinDecPct,
@@ -250,6 +274,8 @@ export function ReportsPage({
       customerId?: string;
       productId?: string;
       warehouseId?: string;
+      supplierId?: string;
+      groupByStr?: string;
       decreasesOnly?: boolean;
       minDecreaseQuantityBase?: number;
       minDecreasePercent?: string;
@@ -261,6 +287,7 @@ export function ReportsPage({
     const custId = overrides && overrides.customerId !== undefined ? overrides.customerId : selectedCustomerId;
     const prodId = overrides && overrides.productId !== undefined ? overrides.productId : selectedProductId;
     const whId = overrides && overrides.warehouseId !== undefined ? overrides.warehouseId : selectedWarehouseId;
+    const suppId = overrides && overrides.supplierId !== undefined ? overrides.supplierId : selectedSupplierId;
 
     if (allowed.customers && custId) {
       filters.customerIds = [custId];
@@ -270,6 +297,9 @@ export function ReportsPage({
     }
     if (allowed.warehouses && whId) {
       filters.warehouseIds = [whId];
+    }
+    if (allowed.suppliers && suppId) {
+      filters.supplierIds = [suppId];
     }
 
     if (targetKind === 'customer_product_comparison') {
@@ -322,9 +352,13 @@ export function ReportsPage({
       }
     }
 
+    const activeGroupStr = overrides && overrides.groupByStr !== undefined ? overrides.groupByStr : groupByChoice;
+    const parsedGroupBy = activeGroupStr ? activeGroupStr.split(',').filter(Boolean) as ReportQuery['groupBy'] : undefined;
+
     const q: ReportQuery = {
       kind: targetKind,
       period,
+      ...(parsedGroupBy && parsedGroupBy.length > 0 ? { groupBy: parsedGroupBy } : targetKind === 'purchase_summary' ? { groupBy: [] } : {}),
       filters: Object.keys(filters).length > 0 ? filters : undefined,
     };
 
@@ -491,7 +525,7 @@ export function ReportsPage({
             <span>经营统计与数据分析报表</span>
           </h1>
           <p style={{ fontSize: '13px', color: 'var(--text-muted)' }}>
-            销售毛利、客户对比、库存结存、往来账本、资金流水与盘点损溢六类业务统计
+            销售毛利、采购汇总、排行趋势、库存结存与收发、客户/供应商往来与跨源覆盖口径统计
           </p>
         </div>
 
@@ -521,8 +555,9 @@ export function ReportsPage({
           <div style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}>
             <label style={{ fontSize: '13px', fontWeight: 600 }}>报表统计主题:</label>
             <select
+              aria-label="报表统计主题"
               className="select"
-              style={{ width: '240px', fontWeight: 500 }}
+              style={{ width: '270px', fontWeight: 500 }}
               value={kind}
               onChange={e => handleKindChange(e.target.value as ReportQuery['kind'])}
             >
@@ -532,7 +567,48 @@ export function ReportsPage({
               <option value="customer_balances">4. 客户往来余额 (customer_balances)</option>
               <option value="cash_flow">5. 资金收退流水 (cash_flow)</option>
               <option value="inventory_loss">6. 盘点损益汇总 (inventory_loss)</option>
+              <option value="purchase_summary">7. 供应商采购汇总 (purchase_summary)</option>
+              <option value="sales_ranking">8. 销售排行统计 (sales_ranking)</option>
+              <option value="price_trend">9. 商品价格走势 (price_trend)</option>
+              <option value="inventory_movements">10. 库存收发流水 (inventory_movements)</option>
+              <option value="supplier_cash_flow">11. 供应商资金流水 (supplier_cash_flow)</option>
             </select>
+
+            {(kind === 'purchase_summary' || kind === 'sales_ranking' || kind === 'price_trend' || kind === 'sales_summary') && (
+              <select
+                aria-label="分组维度"
+                className="select"
+                style={{ width: '170px' }}
+                value={groupByChoice}
+                onChange={e => setGroupByChoice(e.target.value)}
+              >
+                {kind === 'sales_summary' && (
+                  <>
+                    <option value="">整期合计</option>
+                    <option value="month">按月统计</option>
+                    <option value="day">按日统计</option>
+                  </>
+                )}
+                {kind === 'purchase_summary' && (
+                  <>
+                    <option value="supplier">按供应商分组</option>
+                    <option value="">全部汇总</option>
+                  </>
+                )}
+                {kind === 'sales_ranking' && (
+                  <>
+                    <option value="customer">按客户排行</option>
+                    <option value="product">按商品排行</option>
+                  </>
+                )}
+                {kind === 'price_trend' && (
+                  <>
+                    <option value="product,month">按商品×月</option>
+                    <option value="product,day">按商品×日</option>
+                  </>
+                )}
+              </select>
+            )}
 
             <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
               {isPointKind ? '（时点结存类，仅发送 pointAsOf，禁止发送 period）' : '（期间发生额类，支持同期对比模式，禁止发送 pointAsOf）'}
@@ -560,6 +636,7 @@ export function ReportsPage({
                     期间统计口径 (period.mode)
                   </label>
                   <select
+                    aria-label="期间统计口径"
                     className="select"
                     value={periodMode}
                     onChange={e => setPeriodMode(e.target.value as any)}
@@ -681,6 +758,26 @@ export function ReportsPage({
                   {warehouses.map(w => (
                     <option key={w.id} value={w.id}>
                       {w.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {allowedFilters.suppliers && (
+              <div>
+                <label style={{ display: 'block', fontSize: '12px', fontWeight: 500, marginBottom: '4px' }}>
+                  限定供应商 (supplierIds)
+                </label>
+                <select
+                  className="select"
+                  value={selectedSupplierId}
+                  onChange={e => setSelectedSupplierId(e.target.value)}
+                >
+                  <option value="">全部供应商</option>
+                  {suppliers.map(s => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} ({s.code})
                     </option>
                   ))}
                 </select>
@@ -815,6 +912,12 @@ export function ReportsPage({
             result={result}
             isAdmin={isAdmin}
             onNavigateToSource={onNavigateToSource}
+            nameResolvers={{
+              customers: Object.fromEntries(customers.map(c => [c.id, c.name])),
+              products: Object.fromEntries(products.map(p => [p.id, p.name])),
+              warehouses: Object.fromEntries(warehouses.map(w => [w.id, w.name])),
+              suppliers: Object.fromEntries(suppliers.map(s => [s.id, s.name])),
+            }}
           />
 
           {/* Pagination: Load more rows along the exact same report ID */}

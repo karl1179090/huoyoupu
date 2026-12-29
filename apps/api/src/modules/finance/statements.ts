@@ -6,11 +6,7 @@ import {appendAudit} from '../../lib/audit.js';
 import {AppError} from '../../lib/errors.js';
 import {assertCustomer, instant, signed, lockAccounts, checkMoney, type Sql} from './core.js';
 import {decodeCursor, encodeCursor, ledgerDto, period, queryHash} from './queries.js';
-type Row = Record<string, unknown> & {id:string;effective_at:Date;amount_signed:string;category:string};
-async function sources(sql: Sql, customerId: string, end: string): Promise<Row[]> {
-  return (await sql.query<Row>('SELECT * FROM customer_ledger_entries WHERE customer_id=$1 AND effective_at<$2 ORDER BY effective_at,recorded_at,id',[customerId,end])).rows;
-}
-function watermark(rows: Row[]) {return queryHash(rows.map(row=>row.id));}
+import {statementSources,type StatementRow} from './statement-sources.js';
 export async function getStatement(sql: Sql, id: string, query: {cursor?:string;limit?:number}={}):Promise<components['schemas']['Statement']> {
   const row=(await sql.query('SELECT * FROM statement_snapshots WHERE id=$1',[id])).rows[0];
   if(!row)throw new AppError('NOT_FOUND',404,'对账单快照不存在');
@@ -21,26 +17,28 @@ export async function getStatement(sql: Sql, id: string, query: {cursor?:string;
   const limit=query.limit??50;
   return {id,customerId:row.customer_id,periodStart:instant(row.period_start),periodEnd:instant(row.period_end),asOf:instant(row.as_of),sourceWatermark:row.source_watermark,
     openingBalance:row.opening_balance,salesAmount:row.sales_amount,returnAmount:row.return_amount,receiptAmount:row.receipt_amount,refundAmount:row.refund_amount,closingBalance:row.closing_balance,
-    stale:watermark(await sources(sql,row.customer_id,instant(row.period_end)))!==row.source_watermark,rows:all.slice(offset,offset+limit),rowCount:all.length,nextCursor:offset+limit<all.length?encodeCursor(scope,offset+limit):null};
+    ...(row.query_snapshot.cutover ? {cutover:row.query_snapshot.cutover} : {}),
+    stale:(await statementSources(sql,row.customer_id,instant(row.period_start),instant(row.period_end))).watermark!==row.source_watermark,rows:all.slice(offset,offset+limit),rowCount:all.length,nextCursor:offset+limit<all.length?encodeCursor(scope,offset+limit):null};
 }
 export async function createStatement(context:OperationContext,customerId:string,input:components['schemas']['StatementInput']) {
   period(input.periodStart,input.periodEnd);
   await lockAccounts(context.client,[customerId]);
-  const all=await sources(context.client,customerId,input.periodEnd), start=Date.parse(input.periodStart);
-  let opening=0n,sales=0n,returns=0n,receipts=0n,refunds=0n;
-  const rows:Row[]=[];
-  for(const row of all){
+  const all=await statementSources(context.client,customerId,input.periodStart,input.periodEnd), start=Date.parse(input.periodStart);
+  if(all.missingClosing)throw new AppError('INVALID_REQUEST',422,'历史期末缺少可靠余额快照或连续凭据，无法生成对账单');
+  let opening=all.adjustment,sales=0n,returns=0n,receipts=0n,refunds=0n;
+  const rows:StatementRow[]=[];
+  for(const row of all.rows){
     const amount=signed(row.amount_signed);
-    if(new Date(row.effective_at).getTime()<start){opening+=amount;continue;}
+    if(row.effective_at.getTime()<start){if(row.category!=='carry')opening+=amount;continue;}
     rows.push(row);
     switch(row.category){case 'opening':opening+=amount;break;case 'sale':sales+=amount;break;case 'return':returns-=amount;break;case 'receipt':receipts-=amount;break;case 'refund':refunds+=amount;break;}
   }
-  const closing=opening+sales-returns-receipts+refunds;
+  const closing=opening+sales-returns-receipts+refunds+all.difference;
   for(const value of [opening,sales,returns,receipts,refunds,closing])checkMoney(value);
   if([sales,returns,receipts,refunds].some(value=>value<0n))throw new AppError('RELATED_RECORD_CONFLICT',409,'期间分类金额不一致');
   const id=randomUUID();
   await context.client.query(`INSERT INTO statement_snapshots(id,customer_id,period_start,period_end,source_watermark,opening_balance,sales_amount,return_amount,receipt_amount,refund_amount,closing_balance,query_snapshot,rows_snapshot,operation_id)
-    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,[id,customerId,input.periodStart,input.periodEnd,watermark(all),...[opening,sales,returns,receipts,refunds,closing].map(formatMoney),JSON.stringify(input),JSON.stringify(rows.map(ledgerDto)),context.operationId]);
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,[id,customerId,input.periodStart,input.periodEnd,all.watermark,...[opening,sales,returns,receipts,refunds,closing].map(formatMoney),JSON.stringify({...input,cutover:all.cutover}),JSON.stringify(rows.map(row=>({...ledgerDto(row),allocations:row.allocations}))),context.operationId]);
   const result=await getStatement(context.client,id);
   await appendAudit(context,{entityType:'statement',entityId:id,after:result});return result;
 }

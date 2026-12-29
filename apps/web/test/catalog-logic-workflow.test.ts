@@ -549,6 +549,13 @@ describe('Catalog Maintenance Domain & Workflow Tests (12.1)', () => {
         sourceLineId: null,
         sourceConfirmedAt: null,
         sourceNetAmount: null,
+        sourceDate: null,
+        sourcePrecision: null,
+        sourceOrderNo: null,
+        status: 'quoted' as const,
+        priceVersion: 'a'.repeat(64),
+        recent: [],
+        candidates: [],
       };
     };
 
@@ -563,6 +570,13 @@ describe('Catalog Maintenance Domain & Workflow Tests (12.1)', () => {
         sourceLineId: null,
         sourceConfirmedAt: null,
         sourceNetAmount: null,
+        sourceDate: null,
+        sourcePrecision: null,
+        sourceOrderNo: null,
+        status: 'quoted' as const,
+        priceVersion: 'b'.repeat(64),
+        recent: [],
+        candidates: [],
       };
     };
 

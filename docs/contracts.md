@@ -1,6 +1,6 @@
 # 共享契约实施说明
 
-`@huoyoupu/contracts` 的唯一生成源是 `docs/contracts/api-contract.openapi.json`。包中的 `src/generated/openapi.json` 是完整副本，`src/generated/types.ts` 由 openapi-typescript 生成，禁止手工改生成物。当前包含 174 个数据模型和 86 个操作，兼容旧版订单游标、已有打印模板及单张打印。
+`@huoyoupu/contracts` 的唯一生成源是 `docs/contracts/api-contract.openapi.json`。包中的 `src/generated/openapi.json` 是完整副本，`src/generated/types.ts` 由 openapi-typescript 生成，禁止手工改生成物。当前包含 266 个数据模型和 138 个操作，兼容旧版订单游标、已有打印模板及单张打印。
 
 `docs/contracts/api-contract.md` 是配套接口说明。后续契约变更经 OpenSpec 确认后，仅维护 `docs/contracts/` 中的活源；OpenSpec 归档内的契约文档保留为不可变历史快照，不作为生成输入或第二个活源。
 
@@ -33,7 +33,7 @@ npm run build -w @huoyoupu/contracts
 
 金额使用固定两位十进制字符串，最大 `999999999999999999.99`；SignedMoney 可为负，PositiveMoney 拒绝 `0.00`。单价及输入成本最多 14 位整数、6 位小数，最大 `99999999999999.999999`，接受 `"0"`。不接受指数、前导零、超精度、数字类型或负非负字段。精确加减及分摊由后端金额工具负责，契约不进行记账计算。
 
-数量、倍率与版本按基线限制在 JavaScript 安全整数范围：非负数量最小 0，正数量/版本最小 1，有符号数量可到 `-9007199254740991`。不接受小数、字符串数量或溢出。`ErrorDetails.retryAfterMs` 只按规划的非负整数约束验证，未擅加新的业务上限。毫米字段保留基线允许的小数。
+基础数量、倍率与版本限制在 JavaScript 安全整数范围内。非负数量最小 0，正数量和版本最小 1，有符号数量可到 `-9007199254740991`。包装输入 `PackageQuantity` 接受正安全整数或正十进制字符串。后端按对应单位的倍率精确转换，拒绝非整数基础量和溢出。`ErrorDetails.retryAfterMs` 只按规划的非负整数约束验证，未擅加新的业务上限。毫米字段保留基线允许的小数。
 
 `ContractValidationError` 只含 schema 名及结构校验 issues，不含收到的原始值。HTTP 层应将其映射为 ApiError 白名单字段；不能直接序列化异常、栈、SQL、凭据或将任意敏感值拼进 message。字符串自由文本的内容脱敏和业务权限仍由服务端处理。
 

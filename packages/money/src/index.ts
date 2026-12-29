@@ -39,8 +39,42 @@ export function quantity(value: number | bigint, allowZero = false): bigint {
   return result;
 }
 
-export function toBaseQuantity(input: number | bigint, multiplier: number | bigint): bigint {
-  return quantity(quantity(input) * quantity(multiplier));
+type PackageInput = number | bigint | string;
+
+// A reduced finite decimal with k places has 2^k or 5^k in its denominator.
+// No safe integer multiplier can cancel more than 52 places.
+function packageParts(value: PackageInput) {
+  if (typeof value !== 'string') return {numerator: quantity(value), denominator: 1n, normalized: Number(value)};
+  const match = /^(0|[1-9][0-9]{0,15})(?:\.([0-9]{1,52}))?$/.exec(value);
+  if (!match) throw new RangeError('Invalid package quantity');
+  const fraction = (match[2] ?? '').replace(/0+$/, '');
+  const denominator = 10n ** BigInt(fraction.length);
+  const numerator = BigInt(match[1]! + fraction);
+  if (numerator <= 0n || numerator > MAX_SAFE_QUANTITY * denominator) throw new RangeError('Quantity out of range');
+  return {numerator, denominator, normalized: fraction ? match[1] + '.' + fraction : Number(numerator)};
+}
+
+export function normalizePackageQuantity(input: PackageInput): number | string {
+  return packageParts(input).normalized;
+}
+
+export function toBaseQuantity(input: PackageInput, multiplier: number | bigint): bigint {
+  const {numerator, denominator} = packageParts(input);
+  const product = numerator * quantity(multiplier);
+  if (product % denominator !== 0n) throw new RangeError('Fractional base quantity');
+  return quantity(product / denominator);
+}
+
+/** Printed totals preserve the displayed units, without adding binary floats. */
+export function sumPackageQuantities(values: readonly PackageInput[]): string {
+  const scale = 10n ** 52n;
+  let sum = 0n;
+  for (const value of values) {
+    const {numerator, denominator} = packageParts(value);
+    sum += numerator * (scale / denominator);
+  }
+  const fraction = (sum % scale).toString().padStart(52, '0').replace(/0+$/, '');
+  return (sum / scale).toString() + (fraction ? '.' + fraction : '');
 }
 
 /** Checks the combined demand too, including repeated product lines. */

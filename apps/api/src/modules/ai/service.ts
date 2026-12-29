@@ -5,8 +5,10 @@ import {AppError} from '../../lib/errors.js';
 import {queryReport,getReportSources,type ReportOptions} from '../reporting/service.js';
 import {normalizeReportQuery} from '../reporting/query.js';
 import type {ModelAdapter} from './model.js';
+import {canonicalSummary} from './summary.js';
+export {canonicalSummary} from './summary.js';
 type Query=SchemaValue<'ReportQuery'>;
-type Entity={type:'customer'|'product'|'warehouse'|'batch';term:string};
+type Entity={type:'customer'|'product'|'warehouse'|'batch'|'supplier';term:string};
 interface Intent {action:'query'|'clarify'|'unsupported';query:Query|null;entities:Entity[];question:string|null}
 interface Pending {intent:Intent;entityIndex:number|null;candidates:{id:string;label:string}[]}
 export interface AiOptions {model?:ModelAdapter;timeoutMs?:number;reportOptions?:ReportOptions}
@@ -15,11 +17,11 @@ function object(value:unknown):Record<string,unknown>{if(!value||typeof value!==
 export function validateIntent(value:unknown):Intent{
  const v=object(value);if(Object.keys(v).some(key=>!['action','query','entities','question'].includes(key)))invalid();
  if(!['query','clarify','unsupported'].includes(String(v.action))||!Array.isArray(v.entities)||v.entities.length>20||!(v.question===null||typeof v.question==='string'&&v.question.length<=2000))invalid();
- const entities=v.entities.map((value):Entity=>{const e=object(value);if(Object.keys(e).some(key=>!['type','term'].includes(key))||!['customer','product','warehouse','batch'].includes(String(e.type))||typeof e.term!=='string'||!e.term.trim()||e.term.length>200)invalid();return {type:e.type as Entity['type'],term:e.term.trim()};});
+ const entities=v.entities.map((value):Entity=>{const e=object(value);if(Object.keys(e).some(key=>!['type','term'].includes(key))||!['customer','product','warehouse','batch','supplier'].includes(String(e.type))||typeof e.term!=='string'||!e.term.trim()||e.term.length>200)invalid();return {type:e.type as Entity['type'],term:e.term.trim()};});
  let query:Query|null=null;
  if(v.query!==null){try{query=structuredClone(parseSchema('ReportQuery',v.query));normalizeReportQuery(query);}catch(error){if(error instanceof ContractValidationError)invalid();throw error;}}
  if(v.action==='query'&&!query||v.action!=='query'&&query!==null)invalid();
- if(query)for(const key of ['customerIds','productIds','warehouseIds','batchIds'] as const)if(query.filters?.[key]!==undefined)invalid('模型必须使用实体候选解析，不能自行指定实体ID');
+ if(query)for(const key of ['customerIds','productIds','warehouseIds','batchIds','supplierIds'] as const)if(query.filters?.[key]!==undefined)invalid('模型必须使用实体候选解析，不能自行指定实体ID');
  if(v.action==='clarify'&&!v.question)invalid();
  return {action:v.action as Intent['action'],query,entities,question:v.question as string|null};
 }
@@ -50,6 +52,7 @@ async function timed<T>(timeout:number,work:(signal:AbortSignal)=>Promise<T>):Pr
 async function candidates(pool:Pool,entity:Entity):Promise<{id:string;label:string}[]>{
  let sql:string;
  switch(entity.type){
+  case 'supplier':sql="SELECT id,code,name FROM suppliers WHERE id::text=lower($1) OR lower(code)=lower($1) OR strpos(lower(name),lower($1))>0 ORDER BY code,id LIMIT 101";break;
   case 'customer':sql="SELECT id,code,name FROM customers WHERE id::text=lower($1) OR lower(code)=lower($1) OR strpos(lower(name),lower($1))>0 ORDER BY code,id LIMIT 101";break;
   case 'product':sql="SELECT p.id,p.code,p.name FROM products p WHERE p.id::text=lower($1) OR lower(p.code)=lower($1) OR strpos(lower(p.name),lower($1))>0 OR lower(p.effective_mnemonic)=lower($1) OR EXISTS(SELECT 1 FROM product_barcodes b WHERE b.product_id=p.id AND b.barcode_value=$1) ORDER BY p.code,p.id LIMIT 101";break;
   case 'warehouse':sql="SELECT id,code,name FROM warehouses WHERE id::text=lower($1) OR lower(code)=lower($1) OR strpos(lower(name),lower($1))>0 ORDER BY code,id LIMIT 101";break;
@@ -59,27 +62,8 @@ async function candidates(pool:Pool,entity:Entity):Promise<{id:string;label:stri
  if(rows.length>100)invalid('实体候选过多，请提供更完整名称或编码');
  return rows.map(row=>({id:row.id,label:`[${row.code}] ${row.name}`.slice(0,200)}));
 }
-const filterKey={customer:'customerIds',product:'productIds',warehouse:'warehouseIds',batch:'batchIds'} as const;
+const filterKey={customer:'customerIds',product:'productIds',warehouse:'warehouseIds',batch:'batchIds',supplier:'supplierIds'} as const;
 function select(intent:Intent,index:number,id:string){const entity=intent.entities[index]!;const query=intent.query!;query.filters??={};const key=filterKey[entity.type];query.filters[key]=[...(query.filters[key]??[]),id];}
-export function canonicalSummary(report:SchemaValue<'ReportResult'>):string{
- let summary=`统计时区Asia/Shanghai，数据视图截止${report.asOf}。`;
- if(report.currentPeriod)summary+=`本期[${report.currentPeriod.start},${report.currentPeriod.end})${report.currentPeriod.incomplete?'（未完结）':''}。`;
- if(report.kind==='customer_product_comparison')summary+=`比较变化口径为${report.normalizedQuery.quantityBasis==='net'?'净销量':'下单量'}。`;
- if(report.baselinePeriod)summary+=`基期[${report.baselinePeriod.start},${report.baselinePeriod.end})。`;
- summary+=`本页${report.rows.length}行${report.nextCursor?'，后续页沿用同一报表ID':''}。`;
- if(!report.rows.length)return summary+'当前筛选与期间没有匹配数据，不表示其他期间或范围也为零。';
- const lines:string[]=[];
- switch(report.kind){
-  case 'customer_product_comparison':for(const r of report.rows)lines.push(`${r.customerName??'全部客户'}／${r.productName}：本期下单${r.currentOrderedQuantityBase}${r.baseUnitName}、退货${r.currentReturnQuantityBase}${r.baseUnitName}、净量${r.currentNetQuantityBase}${r.baseUnitName}；基期下单${r.baselineOrderedQuantityBase}${r.baseUnitName}、退货${r.baselineReturnQuantityBase}${r.baseUnitName}、净量${r.baselineNetQuantityBase}${r.baseUnitName}；变化${r.quantityChangeBase}${r.baseUnitName}、比例${r.changePercent===null?'无可比基数':r.changePercent+'%'}；本期净销售额${r.currentNetSalesAmount}元。`);break;
-  case 'sales_summary':for(const r of report.rows)lines.push(`销售额${r.grossSalesAmount}元、退货信用${r.returnAmount}元、净销售额${r.netSalesAmount}元、销售成本${r.salesCostAmount}元、原成本信用${r.returnCostCreditAmount}元、毛利${r.grossProfit}元、去重订单${r.orderCount}单；实收${r.receiptAmount===null?'不可按当前维度分摊':r.receiptAmount+'元'}、实退${r.refundAmount===null?'不可按当前维度分摊':r.refundAmount+'元'}。`);break;
-  case 'inventory':for(const r of report.rows)lines.push(`${r.productName}／${r.warehouseName??'全部仓库'}：库存${r.quantityBase}${r.baseUnitName}，成本${r.costAmount}元。`);break;
-  case 'customer_balances':for(const r of report.rows)lines.push(`${r.customerName}：净往来${r.netBalance}元、应收${r.receivableBalance}元、信用余额${r.creditBalance}元、未分配资金${r.unallocatedAmount}元。`);break;
-  case 'cash_flow':for(const r of report.rows)lines.push(`${r.customerName}：${r.kind==='receipt'?'实收':'实退'}${r.amount}元，实际${r.occurredAt}，登记${r.recordedAt}。`);break;
-  case 'inventory_loss':for(const r of report.rows)lines.push(`${r.kind}：${r.amount}元，生效${r.effectiveAt}，登记${r.recordedAt}。`);break;
- }
- for(const line of lines.slice(0,5))if(summary.length+line.length<9500)summary+=line;
- return summary+(lines.length>5?'摘要仅列前5行，完整本页数值及后续页请查看结构化报表。':'');
-}
 export function verifiedSummary(proposal:unknown,canonical:string):string{
  if(!proposal||typeof proposal!=='object'||Array.isArray(proposal))return canonical;const value=proposal as Record<string,unknown>;
  return Object.keys(value).length===1&&value.summary===canonical?value.summary:canonical;
@@ -118,7 +102,8 @@ export async function askAi(pool:Pool,actorId:string,input:unknown,options:AiOpt
  }
  applyQuestionDefaults(`${originalQuestion} ${parsed.clarificationAnswer??''}`,intent.query!);normalizeReportQuery(intent.query);const report=await queryReport(pool,actorId,intent.query,options.reportOptions);const canonical=canonicalSummary(report);
  let summary=canonical;
- if(model.explain){try{summary=verifiedSummary(await timed(timeout,signal=>model.explain!({report,canonicalSummary:canonical},signal)),canonical);}catch{summary=canonical;}}
+ // Historical source names and imported party labels stay on the server.
+ if(model.explain&&!report.coverage?.legacyIntervals.length&&!report.coverage?.historyGaps){try{summary=verifiedSummary(await timed(timeout,signal=>model.explain!({report,canonicalSummary:canonical},signal)),canonical);}catch{summary=canonical;}}
  const evidence:SchemaValue<'SourceRef'>[]=[];let cursor:string|undefined;
  do{const page=await getReportSources(pool,report.id,{...(cursor?{cursor}:{}),limit:200});evidence.push(...page.items);cursor=page.nextCursor??undefined;}while(cursor&&evidence.length<1000);
  if(cursor)summary+='回答附前1000条来源，完整来源沿同一报表ID分页读取。';

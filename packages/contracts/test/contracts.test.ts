@@ -5,7 +5,7 @@ import { ContractValidationError, getSchemaValidator, openapiDocument, operation
 import { fixture, schemas, witness } from './fixtures.js';
 
 test('every baseline schema compiles, accepts a structural witness, and rejects undefined', () => {
-  assert.equal(schemaNames.length, 174);
+  assert.equal(schemaNames.length, 266);
   for (const name of schemaNames) {
     const validator = getSchemaValidator(name);
     assert.ok(validator(fixture(name)), `${name}: ${JSON.stringify(validator.errors)}`);
@@ -122,7 +122,7 @@ test('every enum and const branch of the planning schemas is exercised', () => {
 });
 
 test('operation input validation covers path/query/header constraints and rejects unknown input', () => {
-  assert.equal(operationIds.length, 86);
+  assert.equal(operationIds.length, 138);
   assert.doesNotThrow(() => parseOperationRequest('listOrders', { query: { limit: 200 } }));
   assert.throws(() => parseOperationRequest('listOrders', { query: { limit: '50' } }), ContractValidationError);
   assert.throws(() => parseOperationRequest('listOrders', { query: { limit: 201 } }), ContractValidationError);

@@ -35,7 +35,7 @@ export async function prepareSettlement(
       balance = await applyBalance(context, customerId, {
         expectedVersion: balance.version,
         allocations: [{ orderId, amount: input.balanceAmount }]
-      });
+      }, parseMoney(before.creditBalance));
     }
     if (receipt > 0n) {
       const event = await recordCash(context, {

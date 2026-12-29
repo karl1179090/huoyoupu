@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import type { StockBalance, Batch, Warehouse, Product, Receipt } from '../../api/types.js';
+import type { StockBalance, StockMovement, Batch, Warehouse, Product, Receipt } from '../../api/types.js';
 import * as api from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.js';
 import {
@@ -16,21 +16,25 @@ import './inventory.css';
 export interface InventoryListPageProps {
   onNavigateToReceipt: () => void;
   onNavigateToStocktake: () => void;
+  onNavigateToPurchase?: () => void;
   onNavigateToSource?: (href: string) => void;
   initialReceiptId?: string;
   initialWarehouseId?: string;
   initialProductId?: string;
   initialBatchId?: string;
+  initialMovementEventId?: string;
 }
 
 export function InventoryListPage({
   onNavigateToReceipt,
   onNavigateToStocktake,
+  onNavigateToPurchase,
   onNavigateToSource,
   initialReceiptId,
   initialWarehouseId,
   initialProductId,
   initialBatchId,
+  initialMovementEventId,
 }: InventoryListPageProps) {
   const { isAdmin } = useAuth();
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
@@ -38,9 +42,9 @@ export function InventoryListPage({
   const [products, setProducts] = useState<Product[]>([]);
   const [selectedProductId, setSelectedProductId] = useState<string>(initialProductId || '');
 
-  // View Mode: 'batches' | 'balances' | 'receipts'
-  const [viewMode, setViewMode] = useState<'batches' | 'balances' | 'receipts'>(
-    initialReceiptId ? 'receipts' : 'batches'
+  // View Mode: 'batches' | 'balances' | 'receipts' | 'movements'
+  const [viewMode, setViewMode] = useState<'batches' | 'balances' | 'receipts' | 'movements'>(
+    initialMovementEventId ? 'movements' : initialReceiptId ? 'receipts' : 'batches'
   );
 
   // Batches state & cursor
@@ -61,6 +65,12 @@ export function InventoryListPage({
   const [receiptNextCursor, setReceiptNextCursor] = useState<string | null>(null);
   const [loadingReceipts, setLoadingReceipts] = useState(false);
   const [loadingMoreReceipts, setLoadingMoreReceipts] = useState(false);
+
+  // Stock Movements state & cursor
+  const [movements, setMovements] = useState<StockMovement[]>([]);
+  const [movementNextCursor, setMovementNextCursor] = useState<string | null>(null);
+  const [loadingMovements, setLoadingMovements] = useState(false);
+  const [loadingMoreMovements, setLoadingMoreMovements] = useState(false);
 
   // Receipt Detail Modal
   const [activeReceipt, setActiveReceipt] = useState<Receipt | null>(null);
@@ -140,11 +150,15 @@ export function InventoryListPage({
     if (initialProductId && initialProductId !== selectedProductId) {
       setSelectedProductId(initialProductId);
     }
-    if (initialBatchId) {
+    if (initialBatchId && initialMovementEventId) {
+      setViewMode('movements');
+    } else if (initialBatchId) {
       setViewMode('batches');
       setBatchPositiveOnly(false);
+    } else if (initialMovementEventId) {
+      setViewMode('movements');
     }
-  }, [initialWarehouseId, initialProductId, initialBatchId]);
+  }, [initialWarehouseId, initialProductId, initialBatchId, initialMovementEventId]);
 
   // Cross-page search to locate target initialBatchId (B6 P2: resilient against self-cancellation)
   const locateBatchGenRef = useRef(0);
@@ -244,9 +258,45 @@ export function InventoryListPage({
         void loadBalances(selectedWarehouseId, selectedProductId, true);
       } else if (viewMode === 'receipts') {
         void loadReceipts(selectedWarehouseId, true);
+      } else if (viewMode === 'movements') {
+        void loadMovements(selectedWarehouseId, selectedProductId, initialBatchId, true);
       }
+    } else if (viewMode === 'movements' && initialBatchId) {
+      void loadMovements('', selectedProductId, initialBatchId, true);
     }
-  }, [selectedWarehouseId, selectedProductId, viewMode, batchPositiveOnly]);
+  }, [selectedWarehouseId, selectedProductId, initialBatchId, viewMode, batchPositiveOnly]);
+
+  const loadMovements = async (whId: string, prodId: string, bId: string | undefined, reset: boolean) => {
+    if (reset) {
+      setMovements([]);
+      setMovementNextCursor(null);
+      setLoadingMovements(true);
+      setError(null);
+    } else {
+      setLoadingMoreMovements(true);
+    }
+    try {
+      const cursor = reset ? undefined : (movementNextCursor || undefined);
+      const res = await api.listStockMovements({
+        warehouseId: bId ? undefined : (whId || undefined),
+        productId: prodId || undefined,
+        batchId: bId || undefined,
+        limit: 50,
+        cursor,
+      });
+      if (reset) {
+        setMovements(res.items);
+      } else {
+        setMovements(prev => [...prev, ...res.items]);
+      }
+      setMovementNextCursor(res.nextCursor);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : '加载库存来源流水失败');
+    } finally {
+      setLoadingMovements(false);
+      setLoadingMoreMovements(false);
+    }
+  };
 
   const loadBatches = async (whId: string, prodId: string, positiveOnly: boolean, reset: boolean) => {
     const gen = ++batchesScopeRef.current.generation;
@@ -467,9 +517,15 @@ export function InventoryListPage({
             <ClipboardIcon size={16} />
             <span>实盘盘点工作台</span>
           </button>
-          <button onClick={onNavigateToReceipt} className="btn btn-primary">
+          {onNavigateToPurchase && (
+            <button onClick={onNavigateToPurchase} className="btn btn-primary">
+              <PlusIcon size={16} />
+              <span>采购开单</span>
+            </button>
+          )}
+          <button onClick={onNavigateToReceipt} className="btn btn-secondary">
             <PlusIcon size={16} />
-            <span>采购 / 期初入库登账</span>
+            <span>期初入库登账</span>
           </button>
         </div>
       </div>
@@ -553,6 +609,12 @@ export function InventoryListPage({
               >
                 入库单记录
               </button>
+              <button
+                onClick={() => setViewMode('movements')}
+                className={`inv-tab-btn ${viewMode === 'movements' ? 'active' : ''}`}
+              >
+                库存来源流水
+              </button>
             </div>
 
             <button
@@ -560,6 +622,7 @@ export function InventoryListPage({
                 if (viewMode === 'batches') void loadBatches(selectedWarehouseId, selectedProductId, batchPositiveOnly, true);
                 else if (viewMode === 'balances') void loadBalances(selectedWarehouseId, selectedProductId, true);
                 else if (viewMode === 'receipts') void loadReceipts(selectedWarehouseId, true);
+                else if (viewMode === 'movements') void loadMovements(selectedWarehouseId, selectedProductId, initialBatchId, true);
               }}
               className="btn btn-ghost btn-sm"
               title="刷新数据"
@@ -751,6 +814,72 @@ export function InventoryListPage({
                   className="btn btn-secondary btn-sm"
                 >
                   {loadingMoreReceipts ? '正在加载更多...' : '加载更多入库单 (游标分页)'}
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {viewMode === 'movements' && (
+          <div>
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>流水ID</th>
+                  <th>登账时间</th>
+                  <th>业务来源</th>
+                  <th>仓库 / 商品</th>
+                  <th>批次</th>
+                  <th className="text-right">数量变动</th>
+                  <th className="text-right">变动后结余</th>
+                  {isAdmin && <th className="text-right">成本变动</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {loadingMovements && movements.length === 0 ? (
+                  <tr><td colSpan={8} style={{ textAlign: 'center', padding: '36px', color: 'var(--text-subtle)' }}>正在加载库存来源流水...</td></tr>
+                ) : movements.length === 0 ? (
+                  <tr><td colSpan={8} style={{ textAlign: 'center', padding: '36px', color: 'var(--text-subtle)' }}>暂无匹配库存流水</td></tr>
+                ) : (
+                  movements.map(m => {
+                    const isTarget = Boolean(
+                      initialMovementEventId &&
+                        (m.id === initialMovementEventId || m.operationId === initialMovementEventId)
+                    );
+                    return (
+                      <tr
+                        key={m.id}
+                        id={`movement-${m.id}`}
+                        style={isTarget ? { background: '#fef9c3', outline: '2px solid #eab308' } : undefined}
+                      >
+                        <td className="font-mono">#{m.id.slice(0, 8)}</td>
+                        <td style={{ fontSize: '12px' }}>{formatShanghaiDisplay(m.recordedAt)}</td>
+                        <td>{m.sourceKind}</td>
+                        <td>
+                          {getWarehouseName(m.warehouseId)} · <strong>{getProductName(m.productId)}</strong>
+                        </td>
+                        <td className="font-mono">#{m.batchId.slice(0, 8)}</td>
+                        <td className="tabular-nums text-right" style={{ fontWeight: 700, color: m.quantityDeltaBase >= 0 ? 'var(--success)' : 'var(--danger)' }}>
+                          {m.quantityDeltaBase >= 0 ? `+${m.quantityDeltaBase}` : m.quantityDeltaBase}
+                        </td>
+                        <td className="tabular-nums text-right">{m.balanceAfterBase}</td>
+                        {isAdmin && <td className="tabular-nums text-right">¥{m.costDeltaAmount}</td>}
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+
+            <div className="inv-table-footer">
+              <span>已加载 {movements.length} 条流水{initialBatchId ? ` · 按批次 #${initialBatchId.slice(0, 8)} 筛选` : ''}</span>
+              {movementNextCursor && (
+                <button
+                  onClick={() => void loadMovements(selectedWarehouseId, selectedProductId, initialBatchId, false)}
+                  disabled={loadingMoreMovements}
+                  className="btn btn-secondary btn-sm"
+                >
+                  {loadingMoreMovements ? '正在加载更多...' : '加载更多流水 (游标分页)'}
                 </button>
               )}
             </div>

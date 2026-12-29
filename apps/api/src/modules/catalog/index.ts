@@ -5,6 +5,7 @@ import type { ApiDependencies, OperationContext } from '../../lib/security.js';
 import { AppError } from '../../lib/errors.js';
 import { appendAudit } from '../../lib/audit.js';
 import * as catalog from './service.js';
+import * as packaging from './packaging.js';
 
 type Sql = Pick<Pool | PoolClient, 'query'>;
 interface Route { operationId: OperationId; method: string; url: string; parameters?: ({ $ref: string } | { name: string; in: string })[] }
@@ -68,6 +69,16 @@ export function registerCatalog(app: FastifyInstance, dependencies: ApiDependenc
   read('getCustomerPrice', (sql, request) => {
     if (!options.history) throw new AppError('RETRYABLE_CONFLICT', 503, '历史成交价来源尚未接入，请稍后重试', undefined, true);
     return catalog.quoteCustomerPrice(sql, request.path!.customerId, request.query!.productId, request.query!.unitId, options.history);
+  });
+  read('listPackagingCandidates', (sql, request) => packaging.listPackagingCandidates(sql, request.path!.productId));
+  write('createPackagingCandidate', 201, async ({ client }, request) => {
+    const body = await packaging.createPackagingCandidate(client, request.path!.productId, request.body!);
+    return { body, audit: { entityType: 'packaging_candidate', entityId: body.id, after: body } };
+  });
+  write('approvePackagingCandidate', 200, async ({ client }, request) => {
+    const { productId, candidateId } = request.path!;
+    const body = await packaging.approvePackagingCandidate(client, productId, candidateId, request.body!);
+    return { body, audit: { entityType: 'packaging_candidate', entityId: body.id, after: body } };
   });
   write('createProduct', 201, async ({ client }, request) => {
     const body = await catalog.createProduct(client, request.body!); return { body, audit: { entityType: 'product', entityId: body.id, after: body } };

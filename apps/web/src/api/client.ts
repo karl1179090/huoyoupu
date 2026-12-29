@@ -11,6 +11,9 @@ import type {
   UnitCreate,
   UnitPatch,
   BarcodeUpdate,
+  PackagingCandidate,
+  PackagingCandidateInput,
+  PackagingApproval,
   Customer,
   CustomerInput,
   CustomerPatch,
@@ -25,6 +28,7 @@ import type {
   WarehousePatch,
   Batch,
   StockBalance,
+  StockMovementPage,
   Receipt,
   ReceiptInput,
   Stocktake,
@@ -93,6 +97,54 @@ import type {
   StockBalancePage,
   AiInput,
   AiResult,
+  Supplier,
+  SupplierCreate,
+  SupplierUpdate,
+  SupplierPage,
+  PurchaseQuote,
+  PurchaseInput,
+  PurchaseUpdate,
+  PurchaseConfirm,
+  Purchase,
+  PurchasePage,
+  PurchaseReturnInput,
+  PurchaseReturn,
+  PurchaseReturnPage,
+  SupplierOpening,
+  SupplierPayment,
+  SupplierRefund,
+  SupplierApply,
+  SupplierReverse,
+  SupplierBalance,
+  SupplierLedger,
+  SupplierStatementInput,
+  SupplierStatement,
+  SupplierStatements,
+  SpreadsheetKind,
+  SpreadsheetFormat,
+  SpreadsheetView,
+  PreviewTransferImportInput,
+  TransferVersionInput,
+  EditTransferOrderInput,
+  TransferImportItem,
+  TransferImportBatch,
+  TransferBatchPage,
+  ArchivedBillPage,
+  ArchivedBillDetail,
+  LegacyKind,
+  LegacyPageAny,
+  LegacyDocumentAny,
+  LegacyLineAdmin,
+  LegacyReviewInput,
+  LegacyCopy,
+  LegacyPrintData,
+  LegacyPrintJob,
+  LegacyPrintInput,
+  LegacyPrintPage,
+  CustomerOpeningItemPage,
+  IndependentReturn,
+  IndependentReturnInput,
+  IndependentDispositionInput,
   ApiError,
 } from './types.js';
 
@@ -344,8 +396,66 @@ export async function replaceProductBarcodes(productId: string, body: BarcodeUpd
   });
 }
 
+export async function listPackagingCandidates(productId: string): Promise<PackagingCandidate[]> {
+  return request(`/products/${productId}/packaging-candidates`);
+}
+
+export async function createPackagingCandidate(productId: string, body: PackagingCandidateInput, idempotencyKey?: string): Promise<PackagingCandidate> {
+  return request(`/products/${productId}/packaging-candidates`, {
+    method: 'POST',
+    body,
+    idempotencyKey: idempotencyKey || generateIdempotencyKey(),
+  });
+}
+
+export async function approvePackagingCandidate(
+  productId: string,
+  candidateId: string,
+  body: PackagingApproval,
+  idempotencyKey?: string
+): Promise<PackagingCandidate> {
+  return request(`/products/${productId}/packaging-candidates/${candidateId}/approve`, {
+    method: 'POST',
+    body,
+    idempotencyKey: idempotencyKey || generateIdempotencyKey(),
+  });
+}
+
 export async function listCustomers(query?: { activeOnly?: boolean; q?: string; includeInactive?: boolean; limit?: number; cursor?: string }): Promise<{ items: Customer[]; nextCursor: string | null }> {
   return request('/customers', { query });
+}
+
+export async function listAllProducts(query?: { q?: string; includeInactive?: boolean; limit?: number }): Promise<Product[]> {
+  const all: Product[] = [];
+  let cursor: string | undefined = undefined;
+  do {
+    const res = await listProducts({ ...query, limit: query?.limit ?? 100, cursor });
+    all.push(...res.items);
+    cursor = res.nextCursor || undefined;
+  } while (cursor);
+  return all;
+}
+
+export async function listAllCustomers(query?: { activeOnly?: boolean; q?: string; includeInactive?: boolean; limit?: number }): Promise<Customer[]> {
+  const all: Customer[] = [];
+  let cursor: string | undefined = undefined;
+  do {
+    const res = await listCustomers({ ...query, limit: query?.limit ?? 100, cursor });
+    all.push(...res.items);
+    cursor = res.nextCursor || undefined;
+  } while (cursor);
+  return all;
+}
+
+export async function listAllSuppliers(query?: { q?: string; active?: boolean; limit?: number }): Promise<Supplier[]> {
+  const all: Supplier[] = [];
+  let cursor: string | undefined = undefined;
+  do {
+    const res = await listSuppliers({ ...query, limit: query?.limit ?? 100, cursor });
+    all.push(...res.items);
+    cursor = res.nextCursor || undefined;
+  } while (cursor);
+  return all;
 }
 
 export async function getCustomer(id: string): Promise<Customer> {
@@ -456,6 +566,18 @@ export async function getStockBalances(
 
 export async function listBatches(query: { productId?: string; warehouseId?: string; positiveOnly?: boolean; limit?: number; cursor?: string }): Promise<{ items: Batch[]; nextCursor: string | null }> {
   return request('/inventory/batches', { query });
+}
+
+export async function listStockMovements(query?: {
+  warehouseId?: string;
+  productId?: string;
+  batchId?: string;
+  from?: string;
+  to?: string;
+  cursor?: string;
+  limit?: number;
+}): Promise<StockMovementPage> {
+  return request('/inventory/movements', { query });
 }
 
 export async function listReceipts(query?: { warehouseId?: string; limit?: number; cursor?: string }): Promise<{ items: Receipt[]; nextCursor: string | null }> {
@@ -792,4 +914,502 @@ export async function getReportSources(id: string, query?: { limit?: number; cur
 
 export async function askReport(body: AiInput): Promise<AiResult> {
   return request('/ai/queries', { method: 'POST', body });
+}
+
+// -------------------------------------------------------------
+// Purchase & Suppliers
+// -------------------------------------------------------------
+export async function listSuppliers(query?: { q?: string; active?: boolean; limit?: number; cursor?: string }): Promise<SupplierPage> {
+  return request('/suppliers', { query });
+}
+
+export async function createSupplier(body: SupplierCreate, idempotencyKey?: string): Promise<Supplier> {
+  return request('/suppliers', {
+    method: 'POST',
+    body,
+    idempotencyKey: idempotencyKey || generateIdempotencyKey(),
+  });
+}
+
+export async function getSupplier(id: string): Promise<Supplier> {
+  return request(`/suppliers/${id}`);
+}
+
+export async function updateSupplier(id: string, body: SupplierUpdate, idempotencyKey?: string): Promise<Supplier> {
+  return request(`/suppliers/${id}`, {
+    method: 'PATCH',
+    body,
+    idempotencyKey: idempotencyKey || generateIdempotencyKey(),
+  });
+}
+
+export async function getPurchaseQuote(supplierId: string, query: { productId: string; unitId: string }): Promise<PurchaseQuote> {
+  return request(`/suppliers/${supplierId}/purchase-quote`, { query });
+}
+
+export async function listPurchases(query?: {
+  supplierId?: string;
+  warehouseId?: string;
+  productId?: string;
+  number?: string;
+  from?: string;
+  to?: string;
+  status?: 'draft' | 'confirmed';
+  limit?: number;
+  cursor?: string;
+}): Promise<PurchasePage> {
+  return request('/purchases', { query });
+}
+
+export async function createPurchase(body: PurchaseInput, idempotencyKey?: string): Promise<Purchase> {
+  return request('/purchases', {
+    method: 'POST',
+    body,
+    idempotencyKey: idempotencyKey || generateIdempotencyKey(),
+  });
+}
+
+export async function getPurchase(id: string): Promise<Purchase> {
+  return request(`/purchases/${id}`);
+}
+
+export async function updatePurchase(id: string, body: PurchaseUpdate, idempotencyKey?: string): Promise<Purchase> {
+  return request(`/purchases/${id}`, {
+    method: 'PATCH',
+    body,
+    idempotencyKey: idempotencyKey || generateIdempotencyKey(),
+  });
+}
+
+export async function confirmPurchase(id: string, body: PurchaseConfirm, idempotencyKey?: string): Promise<Purchase> {
+  return request(`/purchases/${id}/confirm`, {
+    method: 'POST',
+    body,
+    idempotencyKey: idempotencyKey || generateIdempotencyKey(),
+  });
+}
+
+export async function copyPurchase(id: string, body: VersionInput, idempotencyKey?: string): Promise<Purchase> {
+  return request(`/purchases/${id}/copy`, {
+    method: 'POST',
+    body,
+    idempotencyKey: idempotencyKey || generateIdempotencyKey(),
+  });
+}
+
+export async function returnPurchase(purchaseId: string, body: PurchaseReturnInput, idempotencyKey?: string): Promise<PurchaseReturn> {
+  return request(`/purchases/${purchaseId}/returns`, {
+    method: 'POST',
+    body,
+    idempotencyKey: idempotencyKey || generateIdempotencyKey(),
+  });
+}
+
+export async function createPurchaseReturn(body: PurchaseReturnInput, idempotencyKey?: string): Promise<PurchaseReturn> {
+  return request('/purchase-returns', {
+    method: 'POST',
+    body,
+    idempotencyKey: idempotencyKey || generateIdempotencyKey(),
+  });
+}
+
+export async function listPurchaseReturns(query?: {
+  supplierId?: string;
+  warehouseId?: string;
+  productId?: string;
+  number?: string;
+  from?: string;
+  to?: string;
+  limit?: number;
+  cursor?: string;
+}): Promise<PurchaseReturnPage> {
+  return request('/purchase-returns', { query });
+}
+
+export async function getPurchaseReturn(id: string): Promise<PurchaseReturn> {
+  return request(`/purchase-returns/${id}`);
+}
+
+export async function getSupplierBalance(supplierId: string): Promise<SupplierBalance> {
+  return request(`/suppliers/${supplierId}/balance`);
+}
+
+export async function getSupplierUnpaid(supplierId: string): Promise<SupplierLedger> {
+  return request(`/suppliers/${supplierId}/unpaid`);
+}
+
+export async function getSupplierLedger(supplierId: string): Promise<SupplierLedger> {
+  return request(`/suppliers/${supplierId}/ledger`);
+}
+
+export async function recordSupplierOpening(supplierId: string, body: SupplierOpening, idempotencyKey?: string): Promise<SupplierBalance> {
+  return request(`/suppliers/${supplierId}/opening`, {
+    method: 'POST',
+    body,
+    idempotencyKey: idempotencyKey || generateIdempotencyKey(),
+  });
+}
+
+export async function recordSupplierPayment(supplierId: string, body: SupplierPayment, idempotencyKey?: string): Promise<SupplierBalance> {
+  return request(`/suppliers/${supplierId}/payments`, {
+    method: 'POST',
+    body,
+    idempotencyKey: idempotencyKey || generateIdempotencyKey(),
+  });
+}
+
+export async function recordSupplierRefund(supplierId: string, body: SupplierRefund, idempotencyKey?: string): Promise<SupplierBalance> {
+  return request(`/suppliers/${supplierId}/refunds`, {
+    method: 'POST',
+    body,
+    idempotencyKey: idempotencyKey || generateIdempotencyKey(),
+  });
+}
+
+export async function applySupplierBalance(supplierId: string, body: SupplierApply, idempotencyKey?: string): Promise<SupplierBalance> {
+  return request(`/suppliers/${supplierId}/allocations`, {
+    method: 'POST',
+    body,
+    idempotencyKey: idempotencyKey || generateIdempotencyKey(),
+  });
+}
+
+export async function reverseSupplierCash(supplierId: string, entryId: string, body: SupplierReverse, idempotencyKey?: string): Promise<SupplierBalance> {
+  return request(`/suppliers/${supplierId}/entries/${entryId}/reverse`, {
+    method: 'POST',
+    body,
+    idempotencyKey: idempotencyKey || generateIdempotencyKey(),
+  });
+}
+
+export async function createSupplierStatement(supplierId: string, body: SupplierStatementInput, idempotencyKey?: string): Promise<SupplierStatement> {
+  return request(`/suppliers/${supplierId}/statements`, {
+    method: 'POST',
+    body,
+    idempotencyKey: idempotencyKey || generateIdempotencyKey(),
+  });
+}
+
+export async function listSupplierStatements(supplierId: string, query?: { month?: string }): Promise<SupplierStatements> {
+  return request(`/suppliers/${supplierId}/statements`, { query });
+}
+
+// -------------------------------------------------------------
+// Spreadsheet Transfer & Archived Bills
+// -------------------------------------------------------------
+function buildApiUrl(path: string, query?: Record<string, unknown>): string {
+  let url = path.startsWith('/api') ? path : `/api/v1${path.startsWith('/') ? path : '/' + path}`;
+  if (query) {
+    const params = new URLSearchParams();
+    for (const [k, v] of Object.entries(query)) {
+      if (v !== undefined && v !== null && v !== '') {
+        params.append(k, String(v));
+      }
+    }
+    const qStr = params.toString();
+    if (qStr) url += `?${qStr}`;
+  }
+  return url;
+}
+
+function parseContentDispositionFilename(header: string | null, fallback: string): string {
+  if (!header) return fallback;
+  const utfMatch = header.match(/filename\*=UTF-8''([^;]+)/i);
+  if (utfMatch?.[1]) {
+    try {
+      return decodeURIComponent(utfMatch[1].trim());
+    } catch {
+      // fall through
+    }
+  }
+  const plainMatch = header.match(/filename="?([^";]+)"?/i);
+  return plainMatch?.[1]?.trim() || fallback;
+}
+
+async function downloadFile(
+  path: string,
+  fallbackName: string,
+  query?: Record<string, unknown>
+): Promise<{ blob: Blob; filename: string }> {
+  const url = buildApiUrl(path, query);
+  const res = await fetch(url, {
+    method: 'GET',
+    credentials: 'include',
+  });
+  if (!res.ok) {
+    let errBody: ApiError | undefined;
+    if (res.headers.get('content-type')?.includes('application/json')) {
+      try {
+        errBody = (await res.json()) as ApiError;
+      } catch {
+        errBody = undefined;
+      }
+    }
+    throw new ClientError(
+      res.status,
+      errBody?.message || `下载失败 (${res.status})`,
+      errBody?.code || 'HTTP_' + res.status,
+      errBody?.details
+    );
+  }
+  const blob = await res.blob();
+  const filename = parseContentDispositionFilename(res.headers.get('content-disposition'), fallbackName);
+  return { blob, filename };
+}
+
+export function triggerBrowserDownload(blob: Blob, filename: string): void {
+  const objectUrl = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = objectUrl;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+}
+
+export async function downloadTransferTemplate(
+  kind: SpreadsheetKind,
+  format: SpreadsheetFormat
+): Promise<{ blob: Blob; filename: string }> {
+  const fallbackNames: Record<SpreadsheetKind, string> = {
+    products: `商品导入模板.${format}`,
+    salesOrders: `销售订单导入模板.${format}`,
+    archivedBills: `留档账单导入模板.${format}`,
+  };
+  return downloadFile(`/transfer/templates/${kind}`, fallbackNames[kind], { format });
+}
+
+export async function previewTransferImport(
+  body: PreviewTransferImportInput,
+  idempotencyKey?: string
+): Promise<TransferImportBatch> {
+  return request('/transfer/imports', {
+    method: 'POST',
+    body,
+    idempotencyKey: idempotencyKey || generateIdempotencyKey(),
+  });
+}
+
+export async function listTransferImports(query?: {
+  cursor?: string;
+  limit?: number;
+}): Promise<TransferBatchPage> {
+  return request('/transfer/imports', { query });
+}
+
+export async function getTransferImport(
+  batchId: string,
+  query?: { cursor?: string; limit?: number }
+): Promise<TransferImportBatch> {
+  return request(`/transfer/imports/${batchId}`, { query });
+}
+
+export async function commitTransferImport(
+  batchId: string,
+  body: TransferVersionInput,
+  idempotencyKey?: string
+): Promise<TransferImportBatch> {
+  return request(`/transfer/imports/${batchId}/commit`, {
+    method: 'POST',
+    body,
+    idempotencyKey: idempotencyKey || generateIdempotencyKey(),
+  });
+}
+
+export async function editTransferOrder(
+  batchId: string,
+  itemId: string,
+  body: EditTransferOrderInput,
+  idempotencyKey?: string
+): Promise<TransferImportItem> {
+  return request(`/transfer/imports/${batchId}/items/${itemId}`, {
+    method: 'PATCH',
+    body,
+    idempotencyKey: idempotencyKey || generateIdempotencyKey(),
+  });
+}
+
+export async function confirmTransferOrder(
+  batchId: string,
+  itemId: string,
+  body: TransferVersionInput,
+  idempotencyKey?: string
+): Promise<TransferImportItem> {
+  return request(`/transfer/imports/${batchId}/items/${itemId}/confirm`, {
+    method: 'POST',
+    body,
+    idempotencyKey: idempotencyKey || generateIdempotencyKey(),
+  });
+}
+
+export async function listArchivedBills(query?: {
+  cursor?: string;
+  limit?: number;
+  customerName?: string;
+  originalNumber?: string;
+  dateFrom?: string;
+  dateTo?: string;
+}): Promise<ArchivedBillPage> {
+  return request('/archived-bills', { query });
+}
+
+export async function getArchivedBill(id: string): Promise<ArchivedBillDetail> {
+  return request(`/archived-bills/${id}`);
+}
+
+export async function exportProductsFile(query: {
+  format: SpreadsheetFormat;
+  q?: string;
+  includeInactive?: boolean;
+  warehouseId?: string;
+  inStockOnly?: boolean;
+  historyCustomerId?: string;
+  barcode?: string;
+}): Promise<{ blob: Blob; filename: string }> {
+  return downloadFile('/products/export', `商品导出.${query.format}`, query);
+}
+
+export async function exportOrdersFile(query: {
+  format: SpreadsheetFormat;
+  view: SpreadsheetView;
+  q?: string;
+  status?: 'draft' | 'confirmed' | 'voided';
+  customerId?: string;
+  from?: string;
+  to?: string;
+  productId?: string;
+  product?: string;
+  warehouseId?: string;
+  customerName?: string;
+  warehouseName?: string;
+  orderNo?: string;
+  printStatus?: 'printed' | 'unprinted' | 'reprint_required';
+  paymentStatus?: 'unpaid' | 'partial' | 'settled';
+}): Promise<{ blob: Blob; filename: string }> {
+  return downloadFile('/orders/export', `销售订单导出.${query.format}`, query);
+}
+
+export async function exportArchivedBillsFile(query: {
+  format: SpreadsheetFormat;
+  view: SpreadsheetView;
+  customerName?: string;
+  originalNumber?: string;
+  dateFrom?: string;
+  dateTo?: string;
+}): Promise<{ blob: Blob; filename: string }> {
+  return downloadFile('/archived-bills/export', `留档账单导出.${query.format}`, query);
+}
+
+// -------------------------------------------------------------
+// Legacy Business Records & Cross-Source Returns / Opening Items
+// -------------------------------------------------------------
+export async function listLegacyDocuments(query?: {
+  source?: string;
+  kind?: LegacyKind;
+  originalNo?: string;
+  from?: string;
+  to?: string;
+  partyName?: string;
+  customerId?: string;
+  supplierId?: string;
+  productId?: string;
+  warehouseId?: string;
+  cursor?: string;
+  limit?: number;
+}): Promise<LegacyPageAny> {
+  return request('/legacy-documents', { query });
+}
+
+export async function getLegacyDocument(legacyDocumentId: string): Promise<LegacyDocumentAny> {
+  return request(`/legacy-documents/${legacyDocumentId}`);
+}
+
+export async function reviewLegacyLine(
+  legacyDocumentId: string,
+  lineId: string,
+  body: LegacyReviewInput,
+  idempotencyKey?: string
+): Promise<LegacyLineAdmin> {
+  return request(`/legacy-documents/${legacyDocumentId}/lines/${lineId}/reviews`, {
+    method: 'POST',
+    body,
+    idempotencyKey: idempotencyKey || generateIdempotencyKey(),
+  });
+}
+
+export async function copyLegacyDocument(legacyDocumentId: string): Promise<LegacyCopy> {
+  return request(`/legacy-documents/${legacyDocumentId}/copy`);
+}
+
+export async function getLegacyPrintData(
+  legacyDocumentId: string,
+  query?: { templateVersionId?: string; jobId?: string }
+): Promise<LegacyPrintData> {
+  return request(`/legacy-documents/${legacyDocumentId}/print-data`, { query });
+}
+
+export async function listLegacyPrintJobs(
+  legacyDocumentId: string,
+  query?: { cursor?: string; limit?: number }
+): Promise<LegacyPrintPage> {
+  return request(`/legacy-documents/${legacyDocumentId}/print-jobs`, { query });
+}
+
+export async function createLegacyPrintJob(
+  legacyDocumentId: string,
+  body: LegacyPrintInput,
+  idempotencyKey?: string
+): Promise<LegacyPrintJob> {
+  return request(`/legacy-documents/${legacyDocumentId}/print-jobs`, {
+    method: 'POST',
+    body,
+    idempotencyKey: idempotencyKey || generateIdempotencyKey(),
+  });
+}
+
+export async function setLegacyPrintStatus(
+  jobId: string,
+  body: PrintStatusInput,
+  idempotencyKey?: string
+): Promise<LegacyPrintJob> {
+  return request(`/legacy-print-jobs/${jobId}/status`, {
+    method: 'PATCH',
+    body,
+    idempotencyKey: idempotencyKey || generateIdempotencyKey(),
+  });
+}
+
+export async function listCustomerOpeningItems(
+  customerId: string,
+  query?: { cursor?: string; limit?: number }
+): Promise<CustomerOpeningItemPage> {
+  return request(`/customers/${customerId}/opening-items`, { query });
+}
+
+export async function createIndependentReturn(
+  body: IndependentReturnInput,
+  idempotencyKey?: string
+): Promise<IndependentReturn> {
+  return request('/independent-returns', {
+    method: 'POST',
+    body,
+    idempotencyKey: idempotencyKey || generateIdempotencyKey(),
+  });
+}
+
+export async function getIndependentReturn(returnId: string): Promise<IndependentReturn> {
+  return request(`/independent-returns/${returnId}`);
+}
+
+export async function disposeIndependentReturn(
+  returnId: string,
+  body: IndependentDispositionInput,
+  idempotencyKey?: string
+): Promise<IndependentReturn> {
+  return request(`/independent-returns/${returnId}/dispositions`, {
+    method: 'POST',
+    body,
+    idempotencyKey: idempotencyKey || generateIdempotencyKey(),
+  });
 }

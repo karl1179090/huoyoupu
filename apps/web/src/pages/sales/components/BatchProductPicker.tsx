@@ -1,5 +1,5 @@
 import { Alert, Checkbox } from 'antd';
-import { quickLine, priceFor } from './entryLogic.js';
+import { quickLine } from './entryLogic.js';
 import React, { useState, useEffect, useRef } from 'react';
 import type {
   Product,
@@ -9,6 +9,9 @@ import type {
 import {
   type PickerLineItem,
   type SessionTracker,
+  computeTargetBaseQuantity,
+  getLineMultiplier,
+  trimTrailingZerosPrice,
   validateQuantityInput,
   updateBatchAllocation,
   switchAllocationMode,
@@ -18,7 +21,9 @@ import {
   bumpSession,
   isSessionCurrent,
   addLineToSession,
+  QUOTE_SOURCE_LABELS,
 } from './batchPickerLogic.js';
+import { PriceDetailsPanel } from './PriceDetailsPanel.js';
 import * as api from '../../../api/client.js';
 import { useAuth } from '../../../context/AuthContext.js';
 import {
@@ -153,25 +158,70 @@ export function BatchProductPicker({
     }
     if (patch.unitId && patch.unitId !== line.unitId) {
       const unitId = patch.unitId;
+      const nextUnit = line.units.find(u => u.id === unitId);
+      const qCheck = validateQuantityInput(patch.quantityRaw ?? line.quantityRaw, nextUnit?.multiplierBase || 1);
       const seq = (lineReqSeqRef.current[clientLineId] ?? 0) + 1;
       lineReqSeqRef.current[clientLineId] = seq;
-      patch = { ...patch, unitPrice: '', priceEdited: false, priceSource: '询价中' };
-      void priceFor(customerId, line.productId, unitId)
-        .catch(() => ({ unitPrice: '', priceSource: '询价失败，请填写单价' }))
-        .then(price => {
+      patch = {
+        ...patch,
+        ...qCheck,
+        pricing: true,
+        priceConflict: undefined,
+        ...(line.priceEdited
+          ? {}
+          : { unitPrice: '', priceOrigin: undefined, priceVersion: undefined, priceSource: '询价中' }),
+      };
+      void api.getCustomerPriceQuote(customerId, { productId: line.productId, unitId })
+        .then(quote => {
           if (lineReqSeqRef.current[clientLineId] !== seq) return;
           setSessionLines(prev => prev.map(l => l.clientLineId === clientLineId
-            ? applyPriceQuoteToLine(l, price.unitPrice, price.priceSource, unitId) : l));
+            ? { ...applyPriceQuoteToLine(l, quote, unitId), pricing: false }
+            : l));
+        })
+        .catch(() => {
+          if (lineReqSeqRef.current[clientLineId] !== seq) return;
+          setSessionLines(prev => prev.map(l => l.clientLineId === clientLineId
+            ? {
+                ...l,
+                pricing: false,
+                ...(l.priceEdited
+                  ? {
+                      priceConflict: {
+                        message: '切换单位自动询价失败，请核对是否保留原单价或手填',
+                        quote: {
+                          unitPrice: '',
+                          source: 'manual',
+                          sourceOrderId: null,
+                          sourceRevisionId: null,
+                          sourceLineId: null,
+                          sourceConfirmedAt: null,
+                          sourceNetAmount: null,
+                          sourceDate: null,
+                          sourcePrecision: null,
+                          sourceOrderNo: null,
+                          status: 'manual_required',
+                          priceVersion: '0'.repeat(64),
+                          recent: [],
+                          candidates: [],
+                        },
+                      },
+                    }
+                  : { unitPrice: '', priceSource: '询价失败，请填写单价' }),
+              }
+            : l));
         });
     }
     setSessionLines(prev => prev.map(l => l.clientLineId === clientLineId ? { ...l, ...patch } : l));
   };
 
   const handleQuantityInputChange = (clientLineId: string, rawVal: string) => {
-    const { quantity, quantityError } = validateQuantityInput(rawVal);
+    const line = sessionLines.find(l => l.clientLineId === clientLineId);
+    const multiplier = line ? getLineMultiplier(line) : 1;
+    const { quantity, quantityBase, quantityError } = validateQuantityInput(rawVal, multiplier);
     updateLine(clientLineId, {
       quantity,
       quantityRaw: rawVal,
+      quantityBase,
       quantityError,
     });
   };
@@ -192,9 +242,10 @@ export function BatchProductPicker({
 
   // Validate entire session before confirming
   const validation = validateSession(sessionLines, batchCache);
+  const pendingPricingOrConflict = sessionLines.some(l => l.pricing || Boolean(l.priceConflict));
 
   const handleConfirm = () => {
-    if (!validation.valid || adding > 0) return;
+    if (!validation.valid || adding > 0 || pendingPricingOrConflict) return;
     onConfirm(sessionLines);
     bumpSession(sessionTrackerRef.current);
     onClose();
@@ -381,8 +432,9 @@ export function BatchProductPicker({
               ) : (
                 sessionLines.map((line, idx) => {
                   const currentUnit = line.units.find(u => u.id === line.unitId) || line.units[0];
-                  const multiplier = currentUnit?.multiplierBase || 1;
-                  const targetBaseQty = line.quantity * multiplier;
+                  const baseUnitName = line.units.find(u => u.id === line.baseUnitId)?.name || '基础单位';
+                  const multiplier = getLineMultiplier(line);
+                  const targetBaseQty = computeTargetBaseQuantity(line) ?? 0;
                   const batchKey = `${line.productId}:${line.warehouseId}`;
                   const availableBatches = batchCache[batchKey] || [];
                   const allocatedBaseQty = line.batchSelections.reduce((acc, b) => acc + b.quantityBase, 0);
@@ -470,11 +522,12 @@ export function BatchProductPicker({
                           </select>
                         </div>
 
-                        {/* Quantity with Strict Integer Validation */}
+                        {/* Quantity with PackageQuantity Validation */}
                         <div>
-                          <label style={{ display: 'block', fontSize: '11px', color: 'var(--text-subtle)', marginBottom: '2px' }}>销售数量 (正整数)</label>
+                          <label style={{ display: 'block', fontSize: '11px', color: 'var(--text-subtle)', marginBottom: '2px' }}>数量 (可整除包装数)</label>
                           <input
                             type="text"
+                            inputMode="decimal"
                             className="input tabular-nums"
                             value={line.quantityRaw}
                             onChange={e => handleQuantityInputChange(line.clientLineId, e.target.value)}
@@ -485,6 +538,11 @@ export function BatchProductPicker({
                               borderColor: line.quantityError ? 'var(--danger)' : undefined,
                             }}
                           />
+                          {!line.quantityError && multiplier > 1 && targetBaseQty > 0 && (
+                            <span style={{ fontSize: '10px', color: 'var(--text-subtle)', display: 'block', marginTop: '2px' }}>
+                              1{currentUnit?.name}={multiplier}{baseUnitName} · 共{targetBaseQty}{baseUnitName}
+                            </span>
+                          )}
                           {line.quantityError && (
                             <span style={{ fontSize: '10px', color: 'var(--danger)', display: 'block', marginTop: '2px' }}>
                               {line.quantityError}
@@ -497,11 +555,36 @@ export function BatchProductPicker({
                           <label style={{ display: 'block', fontSize: '11px', color: 'var(--text-subtle)', marginBottom: '2px' }}>成交单价 (元)</label>
                           <input
                             type="text"
+                            inputMode="decimal"
                             className="input tabular-nums"
                             value={line.unitPrice}
-                            onChange={e => updateLine(line.clientLineId, { unitPrice: e.target.value, priceEdited: true, priceSource: '手动修改' })}
+                            placeholder={line.priceQuote?.status === 'selection_required' ? '请选择/手填' : '0.00'}
+                            onChange={e => updateLine(line.clientLineId, {
+                              unitPrice: e.target.value,
+                              priceEdited: true,
+                              priceOrigin: 'manual',
+                              priceVersion: undefined,
+                              priceSource: '手工改价',
+                              priceConflict: undefined,
+                            })}
                             style={{ fontSize: '12px', height: '30px', padding: '4px 6px' }}
                           />
+                          {line.priceOrigin !== 'gift' && (
+                            <button
+                              type="button"
+                              style={{ fontSize: '10px', color: 'var(--accent)', marginTop: '2px' }}
+                              onClick={() => updateLine(line.clientLineId, {
+                                unitPrice: '0.00',
+                                priceEdited: true,
+                                priceOrigin: 'gift',
+                                priceVersion: undefined,
+                                priceSource: '手工赠品',
+                                priceConflict: undefined,
+                              })}
+                            >
+                              设为赠品
+                            </button>
+                          )}
                         </div>
 
                         {/* Allocation Mode */}
@@ -530,6 +613,43 @@ export function BatchProductPicker({
                           </select>
                         </div>
                       </div>
+
+                      {/* Price conflict or ambiguous selection helper */}
+                      {(line.priceConflict || line.priceQuote?.status === 'selection_required') && (
+                        <div style={{ marginTop: '8px' }}>
+                          <PriceDetailsPanel
+                            line={line}
+                            onSelectHistoryPrice={r => updateLine(line.clientLineId, {
+                              unitPrice: trimTrailingZerosPrice(r.unitPrice),
+                              priceEdited: true,
+                              priceOrigin: 'manual',
+                              priceVersion: undefined,
+                              priceSource: r.source === 'legacy' ? '沿用旧单价' : '沿用历史价',
+                              priceConflict: undefined,
+                            })}
+                            onKeepManualPrice={() => updateLine(line.clientLineId, {
+                              priceEdited: true,
+                              priceOrigin: line.priceOrigin === 'gift' ? 'gift' : 'manual',
+                              priceVersion: undefined,
+                              priceSource: line.priceOrigin === 'gift' ? '手工赠品' : '保留手工价',
+                              priceConflict: undefined,
+                            })}
+                            onUseNewQuote={() => {
+                              const q = line.priceConflict?.quote;
+                              if (!q || q.status !== 'quoted') return;
+                              updateLine(line.clientLineId, {
+                                unitPrice: trimTrailingZerosPrice(q.unitPrice),
+                                priceEdited: false,
+                                priceOrigin: 'auto',
+                                priceVersion: q.priceVersion,
+                                priceQuote: q,
+                                priceSource: QUOTE_SOURCE_LABELS[q.source] ?? q.source,
+                                priceConflict: undefined,
+                              });
+                            }}
+                          />
+                        </div>
+                      )}
 
                       {/* Manual Batch Selection Sub-panel */}
                       {line.allocationMode === 'manual' && (
@@ -651,11 +771,17 @@ export function BatchProductPicker({
             <button
               onClick={handleConfirm}
               className="btn btn-primary"
-              disabled={!validation.valid || adding > 0}
-              title={!validation.valid ? '请完善选品行数量或批次配置后再加入' : '统一加入订单'}
+              disabled={!validation.valid || adding > 0 || pendingPricingOrConflict}
+              title={
+                pendingPricingOrConflict
+                  ? '存在正在询价或待核对的价格冲突行，请先处理后再确认加入'
+                  : !validation.valid
+                    ? '请完善选品行数量或批次配置后再加入'
+                    : '统一加入订单'
+              }
             >
               <CheckIcon size={16} />
-              <span>确认加入订单 ({sessionLines.length} 行)</span>
+              <span>{pendingPricingOrConflict ? '正在询价 / 待核价...' : `确认加入订单 (${sessionLines.length} 行)`}</span>
             </button>
           </div>
         </div>

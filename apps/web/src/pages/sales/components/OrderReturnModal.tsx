@@ -47,7 +47,7 @@ function ReturnDialog({ order, onClose, onReturnSuccess, onConflict }: Omit<Prop
         <Alert type="info" showIcon title="退货只冲减应收，返库和退款需另行办理。" />
         <div className="sales-return-lines">
           {!rows.length && <Empty description="暂无商品明细" />}
-          {rows.map(({ line, limit, error, input, value }, i) => {
+          {rows.map(({ line, limit, usePackage, quantityBase, error, input, value }, i) => {
             const draft = drafts[line.id];
             const name = `第${i + 1}行 ${line.productName} ${line.warehouseName}`;
             const conflict = action.failure?.lineIds?.includes(line.id);
@@ -59,6 +59,7 @@ function ReturnDialog({ order, onClose, onReturnSuccess, onConflict }: Omit<Prop
                   <div className="sales-return-meta">{[line.productCode, line.specification].filter(Boolean).join(' · ')}</div>
                   <div>{line.quantity === null ? '基础量' : `原售 ${line.quantity} ${line.unitName} = `}
                     {line.quantityBase} 基础单位{line.quantity === null && `（${line.unitName}）`}
+                    {line.multiplierBase > 1 && `（1${line.unitName}=${line.multiplierBase}基础单位）`}
                   </div>
                   <div>已退 {line.returnedQuantityBase} · <strong>可退 {limit}</strong> · 原行净额 ¥{line.netAmount}</div>
                   {line.allocations.length > 1 && limit > 0 && (
@@ -73,10 +74,26 @@ function ReturnDialog({ order, onClose, onReturnSuccess, onConflict }: Omit<Prop
                 </div>
                 {limit ? (
                   <div className="sales-return-entry">
-                    <label>本次退货量（基础单位）
-                      <Input aria-label={name + ' 本次退货量'} inputMode="numeric" placeholder={`最多${limit}`}
+                    {line.multiplierBase > 1 && (
+                      <label>退货单位
+                        <Select aria-label={name + ' 退货单位'} size="small" style={{ width: '100%' }}
+                          disabled={action.locked}
+                          value={usePackage ? 'package' : 'base'}
+                          onChange={mode => update(line.id, { mode: mode as 'package' | 'base', quantity: '' })}
+                          options={[
+                            { value: 'package', label: `按原单位 (${line.unitName}, 1=${line.multiplierBase})` },
+                            { value: 'base', label: '按基础单位' },
+                          ]} />
+                      </label>
+                    )}
+                    <label>{usePackage ? `本次退货量（${line.unitName}）` : '本次退货量（基础单位）'}
+                      <Input aria-label={name + ' 本次退货量'} inputMode={usePackage ? 'decimal' : 'numeric'}
+                        placeholder={usePackage ? `最多${limit}基础` : `最多${limit}`}
                         value={draft?.quantity ?? ''} status={error || conflict ? 'error' : undefined}
                         disabled={action.locked} onChange={e => update(line.id, { quantity: e.target.value })} />
+                      {usePackage && quantityBase !== undefined && !error && (
+                        <small className="sales-return-meta">折合 {quantityBase} 基础单位</small>
+                      )}
                     </label>
                     <label>返库处置
                       <Select aria-label={name + ' 返库处置'} style={{ width: '100%' }}

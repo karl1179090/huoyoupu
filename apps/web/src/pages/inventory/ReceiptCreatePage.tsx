@@ -18,6 +18,7 @@ import './inventory.css';
 export interface ReceiptCreatePageProps {
   onBack: () => void;
   onReceiptCreated: () => void;
+  onNavigateToPurchase?: () => void;
 }
 
 export interface ReceiptLineDraft {
@@ -30,10 +31,10 @@ export interface ReceiptLineDraft {
   costError?: string;
 }
 
-export function ReceiptCreatePage({ onBack, onReceiptCreated }: ReceiptCreatePageProps) {
+export function ReceiptCreatePage({ onBack, onReceiptCreated, onNavigateToPurchase }: ReceiptCreatePageProps) {
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
-  const [kind, setKind] = useState<'purchase' | 'opening'>('purchase');
+  const kind = 'opening' as const;
   const [warehouseId, setWarehouseId] = useState('');
 
   // Shanghai business datetime defaults
@@ -216,17 +217,22 @@ export function ReceiptCreatePage({ onBack, onReceiptCreated }: ReceiptCreatePag
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
           <button onClick={onBack} className="btn btn-secondary btn-sm">← 返回</button>
           <div className="inv-header-title">
-            <h1>商品入库登账</h1>
+            <h1>期初入库登账</h1>
             <p>
-              支持采购入库与期初入库，生成独立不可变批次。实际成本须明确填报，不默认取售价。
+              仅用于期初结存批量建批；日常采购入库与供应商结算已迁移至「采购管理」。实际成本须明确填报，不默认取售价。
             </p>
           </div>
         </div>
 
         <div className="inv-header-actions">
+          {onNavigateToPurchase && (
+            <button type="button" onClick={onNavigateToPurchase} className="btn btn-secondary">
+              前往采购管理开单
+            </button>
+          )}
           <button onClick={handleSubmit} disabled={submitting || lines.length === 0} className="btn btn-primary">
             <CheckIcon size={16} />
-            <span>{submitting ? '正在确认入库...' : '确认入库登账'}</span>
+            <span>{submitting ? '正在确认入库...' : '确认期初入库登账'}</span>
           </button>
         </div>
       </div>
@@ -242,18 +248,14 @@ export function ReceiptCreatePage({ onBack, onReceiptCreated }: ReceiptCreatePag
       <div className="card">
         <div className="card-body" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px' }}>
           <div>
-            <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, marginBottom: '4px' }}>入库类型 *</label>
-            <select
-              className="select"
-              value={kind}
-              onChange={e => {
-                rotateKey();
-                setKind(e.target.value as 'purchase' | 'opening');
-              }}
-            >
-              <option value="purchase">采购入库 (生成新采购批次)</option>
-              <option value="opening">期初入库 (录入期初结存批次)</option>
-            </select>
+            <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, marginBottom: '4px' }}>入库类型</label>
+            <div className="input" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'var(--bg-surface-subtle)', color: 'var(--text-main)' }}>
+              <span>期初入库 (录入期初结存批次)</span>
+              <span className="badge badge-default">期初专用</span>
+            </div>
+            <span style={{ fontSize: '11px', color: 'var(--text-subtle)', marginTop: '2px', display: 'block' }}>
+              新采购入库请在「采购管理」中开单确认
+            </span>
           </div>
 
           <div>
@@ -336,7 +338,7 @@ export function ReceiptCreatePage({ onBack, onReceiptCreated }: ReceiptCreatePag
         <div className="card-body" style={{ padding: '14px' }}>
           {lines.length === 0 ? (
             <div style={{ textAlign: 'center', padding: '40px', color: 'var(--text-subtle)', border: '1px dashed var(--border-default)', borderRadius: 'var(--radius-sm)' }}>
-              请点击上方“增加入库明细行”录入采购或期初商品
+              请点击上方“增加入库明细行”录入期初结存商品
             </div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>

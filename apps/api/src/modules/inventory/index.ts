@@ -56,7 +56,10 @@ export function registerInventory(app: FastifyInstance, dependencies: ApiDepende
   read('listStockMovements', request => inventory.listInventory(dependencies.pool, 'StockMovement', request.query));
   read('listStocktakes', request => inventory.listInventory(dependencies.pool, 'Stocktake', request.query));
   read('getStocktake', request => inventory.getInventory(dependencies.pool, 'Stocktake', request.path!.stocktakeId));
-  write('confirmReceipt', 201, (context, request) => inventory.createReceipt(context, request.body!));
+  write('confirmReceipt', 201, (context, request) => {
+    if (request.body!.kind === 'purchase') throw new AppError('RELATED_RECORD_CONFLICT', 409, '请通过采购单确认入库并同步供应商应付');
+    return inventory.createReceipt(context, request.body!);
+  });
   write('createStocktake', 201, (context, request) => inventory.createStocktake(context, request.body!));
   write('updateStocktake', 200, (context, request) => inventory.patchStocktake(context, request.path!.stocktakeId, request.body!), (context, request) => inventory.getInventory(context.client, 'Stocktake', request.path!.stocktakeId));
   write('confirmStocktake', 200, (context, request) => inventory.confirmStocktake(context, request.path!.stocktakeId, request.body!.expectedVersion), (context, request) => inventory.getInventory(context.client, 'Stocktake', request.path!.stocktakeId));

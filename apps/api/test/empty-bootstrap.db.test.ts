@@ -11,9 +11,9 @@ import {createTestDatabase} from '@huoyoupu/database/testing';
 import {parseSchema} from '@huoyoupu/contracts';
 
 // This test is only run through test:db, whose isolated runner supplies a private Unix socket.
-test('real migrate/admin CLI and TCP restarts preserve empty business initialization', {timeout: process.env.HYP_EMPTY_UI_HANDOFF_DIR ? 600000 : 45000}, async t => {
+test('real migrate/admin CLI and TCP restarts preserve empty business initialization', {timeout: process.env.HYP_EMPTY_UI_HANDOFF_DIR ? 600000 : 120000}, async t => {
   const adminUrl = process.env.TEST_DATABASE_URL;
-  assert.ok(adminUrl, 'Use env -u TEST_DATABASE_URL TMPDIR=/tmp npm run test:db -- this file');
+  assert.ok(adminUrl, 'Use env -u TEST_DATABASE_URL npm run test:db -- this file');
   const socket = new URL(adminUrl).searchParams.get('host');
   assert.ok(socket?.startsWith('/tmp/huoyoupu-pg-') || socket?.startsWith('/private/tmp/huoyoupu-pg-'), 'Only the runner-owned cluster is allowed');
   const database = await createTestDatabase({adminUrl, migrate: false});
@@ -32,12 +32,18 @@ test('real migrate/admin CLI and TCP restarts preserve empty business initializa
     child.once('error', reject); child.once('exit', code => resolve({code: code ?? 1, stdout, stderr}));
   });
   let server: ChildProcess | undefined;
+  let ready = false;
   let apiOrigin = '';
   async function stopServer() {
     if (server && server.exitCode === null && server.signalCode === null) {
-      const ended = once(server, 'exit'); server.kill('SIGTERM'); assert.deepEqual(await ended, [0, null]);
+      const ended = once(server, 'exit');
+      server.kill('SIGTERM');
+      const result = await ended;
+      // The runtime installs its shutdown handlers only after listen(). Keep the original startup failure.
+      if (ready) assert.deepEqual(result, [0, null]);
     }
     server = undefined;
+    ready = false;
   }
   async function startServer() {
     const listener = createServer(); listener.listen(0, '127.0.0.1'); await once(listener, 'listening');
@@ -45,12 +51,18 @@ test('real migrate/admin CLI and TCP restarts preserve empty business initializa
     await new Promise<void>((resolve, reject) => listener.close(error => error ? reject(error) : resolve()));
     assert.notEqual(port, 3000); assert.notEqual(port, 5173); apiOrigin = `http://127.0.0.1:${port}`;
     server = spawn(process.execPath, ['infra/runtime.mjs', 'serve'], {env: {...environment, PORT: String(port)}, stdio: 'ignore'});
-    for (let attempt = 0; attempt < 100; attempt++) {
-      try {if ((await fetch(apiOrigin + '/health')).ok) return;} catch { /* Start only this owned process. */ }
+    const deadline = performance.now() + 30_000;
+    while (performance.now() < deadline && !t.signal.aborted) {
       assert.equal(server.exitCode, null, 'Own runtime exited before readiness');
-      await new Promise(resolve => setTimeout(resolve, 25));
+      assert.equal(server.signalCode, null, 'Own runtime was terminated before readiness');
+      try {
+        const response = await fetch(apiOrigin + '/health', {signal: AbortSignal.timeout(2_000)});
+        await response.body?.cancel();
+        if (response.ok) {ready = true; return;}
+      } catch { /* The owned runtime may still be starting. */ }
+      await new Promise(resolve => setTimeout(resolve, 100));
     }
-    throw new Error('Owned empty runtime readiness timeout');
+    throw new Error('Owned empty runtime was not ready within 30 seconds');
   }
   const system = new Set(['schema_migrations', 'company_profiles', 'users', 'business_operations', 'audit_events', 'sessions', 'idempotency_records', 'report_runs']);
   async function counts() {

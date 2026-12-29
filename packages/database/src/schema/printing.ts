@@ -1,3 +1,4 @@
+import {legacyDocuments} from './legacy.js';
 import {sql} from 'drizzle-orm';
 import {boolean,bigint,check,foreignKey,jsonb,pgTable,smallint,text,timestamp,unique,uniqueIndex,uuid,varchar} from 'drizzle-orm/pg-core';
 import {businessOperations, users} from './security.js';
@@ -16,8 +17,9 @@ export const printBatches = pgTable('print_batches', {
 ]);
 export const printJobs = pgTable('print_jobs', {
   id: uuid('id').primaryKey(),
-  orderId: uuid('order_id').notNull(),
-  orderRevisionId: uuid('order_revision_id').notNull(),
+  orderId: uuid('order_id'),
+  orderRevisionId: uuid('order_revision_id'),
+  legacyDocumentId: uuid('legacy_document_id').references(() => legacyDocuments.id),
   templateVersionId: uuid('template_version_id').notNull().references(() => printTemplateVersions.id),
   status: text('status').notNull().default('requested'),
   operatorId: uuid('operator_id').notNull().references(() => users.id),

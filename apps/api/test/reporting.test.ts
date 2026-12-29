@@ -54,3 +54,15 @@ test('decrease threshold uses exact ratio before presentation rounding',()=>{
  assert.deepEqual(compareProducts(n,facts),[]);
  n.query.filters!.minDecreasePercent='33.33';const row=compareProducts(n,facts)[0]!;assert.equal(row.changePercent,'-33.34');
 });
+
+test('跨上海日界线按发生期一次归组，切换前即使有成本也不计算毛利',()=>{
+ const n=normalizeReportQuery({kind:'sales_summary',groupBy:['day'],period:{mode:'custom',start:'2026-09-30T17:00:00Z',end:'2026-10-03T02:00:00Z'}},at);
+ const cutover='2026-10-01T16:00:00.000Z';
+ const rows=summarizeSales(n,[fact({at:'2026-10-01T15:59:59Z'}),fact({at:cutover}),fact({at:'2026-10-03T02:00:00Z'})],
+  [{eventId:'event',customerId,customerName:'客户',kind:'receipt',occurredAt:cutover,recordedAt:cutover,amount:'5.00',method:'cash'}],cutover);
+ assert.deepEqual(rows.map(row=>[row.grossSalesAmount,row.receiptAmount,row.grossProfit,row.profitCoverage]),[
+  ['10.00','0.00',null,'unavailable'],['10.00','5.00','6.67','full'],['0.00','0.00','0.00','full']]);
+ const boundary=shanghaiInstant(2026,10);
+ const empty=normalizeReportQuery({kind:'customer_product_comparison'},boundary);
+ assert.deepEqual(normalizeReportQuery(empty.query,boundary),empty);
+});

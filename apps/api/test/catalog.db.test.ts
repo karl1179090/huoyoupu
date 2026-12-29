@@ -109,3 +109,61 @@ test('catalog uses real PostgreSQL constraints, atomic services, snapshots, and 
     });
   } finally { await database.cleanup(); }
 });
+
+test('unit prices retain independent tiers, unset versus explicit zero, and customer tier versions', async () => {
+  const database = await createTestDatabase();
+  const { pool } = database;
+  try {
+    const product = await withTransaction(pool, client => catalog.createProduct(client, parseSchema('ProductCreate', {
+      code: 'TEA', name: '茶饮', category: '饮料', baseUnit: { name: '瓶', defaultSalePrice: '3', wholesalePrice: '2.55' },
+      units: [{ name: '件', multiplierBase: 12, defaultSalePrice: '32', keyAccountPrice: '28', defaultReceiptCost: '24' },
+        { name: '组', multiplierBase: 6, wholesalePrice: '0' }],
+    })));
+    assert.equal(product.category, '饮料');
+    assert.equal((await catalog.listCatalog(pool, 'Product', { q: '饮料' })).items[0]?.id, product.id);
+    const pack = product.units.find(u => u.name === '件')!;
+    const small = product.units.find(u => u.name === '组')!;
+    assert.equal(pack.defaultSalePrice, '32.000000');
+    assert.equal(pack.keyAccountPrice, '28.000000');
+    assert.equal(pack.defaultReceiptCost, '24.000000');
+    assert.equal(pack.wholesalePrice, null);
+    assert.equal(small.wholesalePrice, '0.000000');
+    assert.equal(small.defaultSalePriceSet, false);
+    const set = await withTransaction(pool, client => catalog.patchUnit(client, product.id, small.id,
+      { expectedVersion: small.version, defaultSalePrice: '0', keyAccountPrice: '1.234567' }));
+    assert.equal(set.defaultSalePriceSet, true);
+    assert.equal(set.keyAccountPrice, '1.234567');
+    const cleared = await withTransaction(pool, client => catalog.patchUnit(client, product.id, small.id,
+      { expectedVersion: set.version, defaultSalePrice: null, keyAccountPrice: null }));
+    assert.equal(cleared.defaultSalePriceSet, false);
+    assert.equal(cleared.keyAccountPrice, null);
+    assert.deepEqual(await catalog.getCatalog(pool, 'Unit', pack.id), pack);
+    for (const invalid of ['-1', '1.1234567']) {
+      assert.throws(() => parseSchema('UnitPatch', { expectedVersion: 1, wholesalePrice: invalid }));
+    }
+    const customer = await withTransaction(pool, client => catalog.createCustomer(client, { code: 'C', name: '核价客户' }));
+    assert.equal(customer.priceTier, 'retail');
+    const updated = await withTransaction(pool, client => catalog.patchCustomer(client, customer.id,
+      { expectedVersion: customer.version, priceTier: 'key_account' }));
+    assert.equal(updated.priceTier, 'key_account');
+    assert.equal(updated.version, customer.version + 1);
+    await assert.rejects(withTransaction(pool, client => catalog.patchCustomer(client, customer.id,
+      { expectedVersion: customer.version, priceTier: 'wholesale' })), isCode('VERSION_CONFLICT'));
+  } finally { await database.cleanup(); }
+});
+
+test('精确扫码不将停用包装回退到仍然有效的基础单位，管理查询保留原条码', async t => {
+  const db = await createTestDatabase();
+  t.after(db.cleanup);
+  const product = await withTransaction(db.pool, client => catalog.createProduct(client, {
+    code: 'scan', name: '茶饮', baseUnit: {name: '瓶'}, units: [{name: '件', multiplierBase: 12}],
+    barcodes: [{value: '00001', unitName: '瓶'}, {value: '00012', unitName: '件'}],
+  }));
+  const scan = (barcode: string, includeInactive = false) => catalog.listCatalog(db.pool, 'Product', {barcode, includeInactive});
+  assert.equal((await scan('00012')).items.length, 1);
+  const pack = product.units.find(unit => unit.name === '件')!;
+  await withTransaction(db.pool, client => catalog.patchUnit(client, product.id, pack.id, {expectedVersion: pack.version, active: false}));
+  assert.equal((await scan('00012')).items.length, 0);
+  assert.equal((await scan('00001')).items.length, 1);
+  assert.equal((await scan('00012', true)).items.length, 1);
+});

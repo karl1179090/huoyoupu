@@ -1,0 +1,85 @@
+.transfer-page {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.transfer-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.transfer-header h1 {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.transfer-header p {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.transfer-dropzone {
+  border: 1.5px dashed var(--border-default);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface-subtle);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.transfer-queue-row {
+  display: grid;
+  grid-template-columns: 1.6fr 1fr 0.7fr 1.2fr 1.2fr auto;
+  gap: 8px;
+  align-items: center;
+  padding: 10px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+}
+
+.transfer-issue-row {
+  border-left: 3px solid var(--danger);
+  background: var(--danger-bg);
+}
+
+.transfer-row-blocked {
+  background: rgba(239, 68, 68, 0.06);
+}
+
+.transfer-row-committed {
+  background: rgba(34, 197, 94, 0.05);
+}
+
+.transfer-filter-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 10px;
+  align-items: end;
+}
+
+@media (max-width: 768px) {
+  .transfer-queue-row {
+    grid-template-columns: 1fr;
+  }
+  .transfer-page .ant-tabs-nav-list {
+    flex-wrap: wrap;
+    transform: none !important;
+  }
+  .transfer-page .ant-tabs-nav-operations {
+    display: none !important;
+  }
+  .transfer-page .ant-tabs-tab {
+    margin-left: 0 !important;
+    margin-right: 14px !important;
+    padding: 8px 0 !important;
+  }
+}

@@ -8,7 +8,9 @@ import {parseSchema, type SchemaValue} from '@huoyoupu/contracts';
 import {migrate, withTransaction} from '@huoyoupu/database';
 import {createTestDatabase} from '@huoyoupu/database/testing';
 import {initializeAdministrator} from '../src/modules/auth/service.js';
-import {createCustomer, createProduct, createWarehouse} from '../src/modules/catalog/service.js';
+import {getCatalog} from '../src/modules/catalog/service.js';
+import {printData} from '../src/modules/printing/jobs.js';
+import {printConfig} from './printing-fixtures.js';
 import {getOrder} from '../src/modules/sales/model.js';
 import {apiFixture, password, writeHeaders, type Credentials} from './helpers.js';
 
@@ -117,10 +119,17 @@ test('008 存量订单升级后，缺失快照保持 null，不借用档案、�
   t.after(cleanup);
   const actor = await initializeAdministrator(pool, {loginName: 'admin', password});
   const order = randomUUID(), revision = randomUUID(), operation = randomUUID(), line = randomUUID();
+  // Seed the 008 schema directly so this upgrade does not require future catalog columns.
+  const customer = {id: randomUUID(), name: '客户'};
+  const product = {id: randomUUID(), name: '旧商品', baseUnitId: randomUUID()};
+  const warehouse = {id: randomUUID(), name: '仓库'};
   await withTransaction(pool, async client => {
-    const customer = await createCustomer(client, {code: 'C', name: '客户', phone: '1100'});
-    const product = await createProduct(client, {code: '0001', name: '旧商品', baseUnit: {name: '瓶', defaultSalePrice: '10'}});
-    const warehouse = await createWarehouse(client, {code: 'W', name: '仓库'});
+    await client.query("INSERT INTO customers(id,code,name,phone) VALUES($1,'C',$2,'1100')", [customer.id, customer.name]);
+    await client.query(`INSERT INTO products(id,code,name,generated_mnemonic,effective_mnemonic,base_unit_id)
+      VALUES($1,'0001',$2,'jsp','jsp',$3)`, [product.id, product.name, product.baseUnitId]);
+    await client.query(`INSERT INTO product_units(id,product_id,name,multiplier_base,default_sale_price)
+      VALUES($1,$2,'瓶',1,10)`, [product.baseUnitId, product.id]);
+    await client.query("INSERT INTO warehouses(id,code,name) VALUES($1,'W',$2)", [warehouse.id, warehouse.name]);
     const address = {customerName: customer.name, contactName: '联系人', phone: '2200', address: '旧地址'};
     const snapshot: SchemaValue<'OrderLineAdmin'> = {
       id: line, kind: 'normal', readOnly: false, productId: product.id, productName: product.name,
@@ -140,10 +149,54 @@ test('008 存量订单升级后，缺失快照保持 null，不借用档案、�
       input_quantity,quantity_base,multiplier_snapshot,unit_price,subtotal_amount,discount_allocated,net_amount,
       cost_amount,gross_profit,snapshot,allocation_input) VALUES (gen_random_uuid(),$1,$2,0,'normal',$3,$4,$5,
       1,1,1,10,10,0,10,0,10,$6,'{}')`, [revision, line, product.id, warehouse.id, product.baseUnitId, snapshot]);
+    // A zero-price line split after a partial return has no original input quantity.
+    for (const [position, kind] of [[1,'return_history'],[2,'derived']] as const) {
+      const id = randomUUID(), returned = kind === 'return_history' ? 1 : 0;
+      await client.query('INSERT INTO order_lines(id,order_id) VALUES ($1,$2)', [id,order]);
+      const dto = {...snapshot,id,kind,quantity:null,readOnly:!!returned,returnedQuantityBase:returned,
+        unitPrice:'0',subtotalAmount:'0.00',grossProfit:'0.00',netAmount:'0.00'};
+      await client.query(`INSERT INTO revision_lines(id,revision_id,line_id,position,kind,product_id,warehouse_id,unit_id,
+        input_quantity,quantity_base,multiplier_snapshot,unit_price,subtotal_amount,discount_allocated,net_amount,
+        cost_amount,gross_profit,snapshot,allocation_input,returned_quantity_base) VALUES (gen_random_uuid(),$1,$2,$3,$4,$5,$6,$7,
+        null,1,1,0,0,0,0,0,0,$8,'{}',$9)`, [revision,id,position,kind,product.id,warehouse.id,product.baseUnitId,dto,returned]);
+    }
+    const receipt = randomUUID(), receiptLine = randomUUID(), receiptOp = randomUUID();
+    await client.query("INSERT INTO business_operations(id,kind,actor_id) VALUES ($1,'confirmReceipt',$2)", [receiptOp,actor.id]);
+    await client.query(`INSERT INTO receipts(id,receipt_no,kind,warehouse_id,received_at,operator_id,operation_id)
+      VALUES ($1,'RK-001','opening',$2,now(),$3,$4)`, [receipt,warehouse.id,actor.id,receiptOp]);
+    await client.query(`INSERT INTO receipt_lines(id,receipt_id,product_id,unit_id,quantity,multiplier_snapshot,quantity_base,input_unit_cost,cost_amount)
+      VALUES ($1,$2,$3,$4,8,1,8,0.125,1)`, [receiptLine,receipt,product.id,product.baseUnitId]);
+    await client.query(`INSERT INTO inventory_batches(id,product_id,warehouse_id,source_kind,receipt_line_id,received_at,cost_unit_id,
+      multiplier_snapshot,input_unit_cost,initial_quantity_base,remaining_quantity_base,initial_cost_amount,remaining_cost_amount)
+      VALUES (gen_random_uuid(),$1,$2,'receipt',$3,now(),$4,1,0.125,8,5,1,0.62)`, [product.id,warehouse.id,receiptLine,product.baseUnitId]);
   });
+  async function amounts() {
+    return (await pool.query(`SELECT v.snapshot,v.input_quantity::text,v.quantity_base,v.net_amount,
+      r.data,b.initial_cost_amount,b.remaining_cost_amount,b.remaining_quantity_base
+      FROM revision_lines v CROSS JOIN inventory_receipt_data r CROSS JOIN inventory_batches b ORDER BY v.position`)).rows;
+  }
+  const template = randomUUID(), templateVersionId = randomUUID();
+  await withTransaction(pool, async client => {
+    await client.query("INSERT INTO print_templates(id,name,default_version_id) VALUES ($1,'旧模板',$2)", [template,templateVersionId]);
+    await client.query(`INSERT INTO print_template_versions(id,template_id,version_no,config_json,created_by)
+      VALUES ($1,$2,1,$3,$4)`, [templateVersionId,template,printConfig,actor.id]);
+  });
+  const before = await amounts();
+  assert.equal(before.length, 3);
   assert.equal((await migrate(pool))[0], '009_order_snapshots.sql');
   assert.deepEqual(await migrate(pool), []);
+  const migrated = await getCatalog(pool, 'Unit', product.baseUnitId);
+  assert.equal(migrated.defaultSalePrice, '10.000000');
+  assert.equal(migrated.defaultSalePriceSet, true);
+  assert.equal(migrated.wholesalePrice, null);
+  assert.equal((await getCatalog(pool, 'Customer', customer.id)).priceTier, 'retail');
+  assert.deepEqual(await amounts(), before);
   const legacy = await getOrder(pool, order);
+  assert.deepEqual(legacy.lines.map(l => l.quantity), [1,null,null]);
+  const printed = await printData(pool, order, {templateVersionId});
+  assert.equal(printed.quantityTotal, '3');
+  assert.deepEqual(printed.order.lines.map(l => [l.quantity,l.quantityBase,l.netAmount]),
+    before.map(r => [r.snapshot.quantity,r.snapshot.quantityBase,r.snapshot.netAmount]));
   assert.equal(legacy.orderNo, 'XC999999');
   assert.equal((await pool.query("SELECT nextval('sales_order_number_seq') AS serial")).rows[0].serial, '1000000');
   assert.equal(legacy.customerPhone, null);

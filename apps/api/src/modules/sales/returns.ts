@@ -1,13 +1,13 @@
 import {randomUUID} from 'node:crypto';
 import {validateSchema,type SchemaValue} from '@huoyoupu/contracts';
-import {allocateFromSource} from '@huoyoupu/money';
+import {allocateFromSource,normalizePackageQuantity} from '@huoyoupu/money';
 import {AppError} from '../../lib/errors.js';
 import type {OperationContext} from '../../lib/security.js';
 import type {FinancePort} from '../finance/port.js';
 import {lockStockBalances,restoreInventory} from '../inventory/stock.js';
 import {returnAmounts} from './amounts.js';
 import {claimCost,selectForLine,sources} from './allocations.js';
-import {cents,fail,loadLines,lockOrder,money,orderHeader,requireState,returnableQuantity,sum,timestamp,type PreparedLine,type Sql} from './model.js';
+import {baseCount,cents,fail,loadLines,lockOrder,money,orderHeader,requireState,returnableQuantity,sum,timestamp,type PreparedLine,type Sql} from './model.js';
 
 type SalesReturn = SchemaValue<'SalesReturn'>;
 type ReturnLine = SchemaValue<'ReturnLineRead'>;
@@ -25,6 +25,7 @@ async function readReturns(sql:Sql,ids:string[]):Promise<SalesReturn[]>{
   WHERE r.id=ANY($1::uuid[]) ORDER BY array_position($1::uuid[],r.id)`,[ids]);
  const rows=await sql.query<ReturnLine & {returnId:string}>(`
   SELECT l.return_id AS "returnId",l.id,l.order_line_id AS "lineId",l.quantity_base::float8 AS "quantityBase",
+   package_quantity_json(l.input_quantity) AS quantity,l.input_unit_id AS "unitId",l.multiplier_snapshot::float8 AS "multiplierBase",
    l.return_amount AS "returnAmount",l.cost_credit_amount AS "costCreditAmount",
    l.restock_disposition AS "restockDisposition",l.restocked_quantity_base::float8 AS "restockedQuantityBase",
    v.snapshot->>'productName' AS "productName",v.snapshot->>'unitName' AS "unitName",
@@ -58,12 +59,22 @@ export async function getReturn(sql:Sql,id:string):Promise<SalesReturn>{
 function checkReturnLines(lines:PreparedLine[],input:SchemaValue<'ReturnInput'>,actualVersion:number){
  const byId=new Map(lines.map(line=>[line.dto.id,line]));
  const seen=new Set<string>(),invalid:string[]=[],exceeded:string[]=[];
- for(const {lineId,quantityBase} of input.lines){
+ const checked=[];
+ for(const requested of input.lines){
+  const {lineId}=requested;
   if(seen.has(lineId))fail('INVALID_REQUEST','退货明细不能重复',400);
   seen.add(lineId);
   const line=byId.get(lineId);
-  if(!line||line.dto.readOnly)invalid.push(lineId);
-  else if(quantityBase>returnableQuantity(line.dto))exceeded.push(lineId);
+  if(!line||line.dto.readOnly){invalid.push(lineId);continue;}
+  if('unitId'in requested&&requested.unitId!==line.dto.unitId)invalid.push(lineId);
+  else{
+   const quantityBase='quantityBase'in requested?requested.quantityBase:baseCount(requested.quantity,line.dto.multiplierBase);
+   if(quantityBase>returnableQuantity(line.dto))exceeded.push(lineId);
+   const packageInput='quantity'in requested
+    ? [normalizePackageQuantity(requested.quantity),requested.unitId,line.dto.multiplierBase]
+    : [null,null,null];
+   checked.push({...requested,line,quantityBase,packageInput});
+  }
  }
  // Even when a concurrent return advanced the version, identify every exhausted source.
  const relatedIds=[...invalid,...exceeded];
@@ -72,7 +83,7 @@ function checkReturnLines(lines:PreparedLine[],input:SchemaValue<'ReturnInput'>,
   expectedVersion:input.expectedVersion,actualVersion,...(invalid.length?{relatedIds}:{})
  });
  if(invalid.length)throw new AppError('RELATED_RECORD_CONFLICT',409,'退货必须选择当前可退原行',{relatedIds});
- return byId;
+ return checked;
 }
 
 export async function confirmReturn(context:OperationContext,orderId:string,input:SchemaValue<'ReturnInput'>,finance:FinancePort):Promise<SchemaValue<'SalesReturn'>>{
@@ -83,8 +94,8 @@ export async function confirmReturn(context:OperationContext,orderId:string,inpu
  const all=await sources(context.client,orderId,true);const id=randomUUID();
  const record=(await context.client.query(`INSERT INTO sales_returns(id,return_no,order_id,source_revision_id,customer_id_at_confirmation,customer_name_at_confirmation,operation_id,reason) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING confirmed_at`,[id,`R-${id}`,orderId,order.current_revision_id,order.customer_id,header.deliverySnapshot.customerName,context.operationId,input.reason])).rows[0]!;
  let credit=0n;
- for(const requested of input.lines){
-  const line=lines.get(requested.lineId)!;
+ for(const requested of lines){
+  const {line}=requested;
   const {net,subtotal,discount}=returnAmounts({quantity:BigInt(line.dto.quantityBase),subtotal:cents(line.dto.subtotalAmount),net:cents(line.dto.netAmount),returnedQuantity:BigInt(line.dto.returnedQuantityBase),returnedSubtotal:cents(line.returnedSubtotal),returnedNet:cents(line.returnedNet)},BigInt(requested.quantityBase));
   let chosen;
   try{chosen=selectForLine(line,all,requested.quantityBase,requested.allocationSelections);}
@@ -101,7 +112,7 @@ export async function confirmReturn(context:OperationContext,orderId:string,inpu
    await context.client.query('UPDATE sale_allocations SET returned_quantity_base=$2,return_credit_cost_amount=$3,version=version+1 WHERE id=$1',[source.id,source.returned_quantity_base,source.return_credit_cost_amount]);
    allocationRecords.push({id:allocationId,source,quantity:choice.quantityBase,cost:money(amount),net:money(netShare.amount)});
   }
-  await context.client.query(`INSERT INTO return_lines(id,return_id,order_line_id,source_revision_line_id,quantity_base,return_amount,subtotal_credit_amount,discount_credit_amount,cost_credit_amount,restock_disposition) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,[lineId,id,line.dto.id,line.rowId,requested.quantityBase,money(net),money(subtotal),money(discount),money(cost),requested.restockDisposition??'pending']);
+  await context.client.query(`INSERT INTO return_lines(id,return_id,order_line_id,source_revision_line_id,quantity_base,return_amount,subtotal_credit_amount,discount_credit_amount,cost_credit_amount,restock_disposition,input_quantity,input_unit_id,multiplier_snapshot) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,[lineId,id,line.dto.id,line.rowId,requested.quantityBase,money(net),money(subtotal),money(discount),money(cost),requested.restockDisposition??'pending',...requested.packageInput]);
   for(const a of allocationRecords){
    await context.client.query(`INSERT INTO return_allocations(id,return_line_id,sale_allocation_id,quantity_base,return_amount,cost_credit_amount) VALUES($1,$2,$3,$4,$5,$6)`,[a.id,lineId,a.source.id,a.quantity,a.net,a.cost]);
    if(requested.restockDisposition==='not_returning')await context.client.query(`INSERT INTO inventory_loss_entries(id,source_kind,source_id,source_line_id,batch_id,amount,effective_at,operation_id) VALUES(gen_random_uuid(),'return_not_returning',$1,$2,$3,$4,$5,$6)`,[id,a.id,a.source.batch_id,a.cost,record.confirmed_at,context.operationId]);

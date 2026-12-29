@@ -9,7 +9,7 @@ export type SourceRef = SourcePage['items'][number];
 
 export const KIND_ALLOWED_FILTERS: Record<
   ReportQuery['kind'],
-  { customers: boolean; products: boolean; warehouses: boolean }
+  { customers: boolean; products: boolean; warehouses: boolean; suppliers?: boolean }
 > = {
   sales_summary: { customers: true, products: true, warehouses: true },
   customer_product_comparison: { customers: true, products: true, warehouses: true },
@@ -17,6 +17,11 @@ export const KIND_ALLOWED_FILTERS: Record<
   customer_balances: { customers: true, products: false, warehouses: false },
   cash_flow: { customers: true, products: false, warehouses: false },
   inventory_loss: { customers: false, products: true, warehouses: true },
+  purchase_summary: { customers: false, products: true, warehouses: true, suppliers: true },
+  sales_ranking: { customers: true, products: true, warehouses: true },
+  price_trend: { customers: false, products: true, warehouses: true, suppliers: false },
+  inventory_movements: { customers: false, products: true, warehouses: true },
+  supplier_cash_flow: { customers: false, products: false, warehouses: false, suppliers: true },
 };
 
 /**
@@ -166,9 +171,19 @@ export function formatQuantity(val?: number | null): string {
 export interface TableProps<T> {
   rows: T[];
   isAdmin: boolean;
+  nameResolvers?: ReportResultViewerProps['nameResolvers'];
 }
 
 export function SalesSummaryTable({ rows, isAdmin }: TableProps<any>) {
+  const coverageLabel = (c?: string) => {
+    switch (c) {
+      case 'full': return <span className="badge badge-success" style={{ fontSize: '10px' }}>完整成本覆盖</span>;
+      case 'partial': return <span className="badge badge-warning" style={{ fontSize: '10px' }}>部分覆盖</span>;
+      case 'unavailable': return <span className="badge badge-default" style={{ fontSize: '10px' }}>历史毛利不可用</span>;
+      default: return null;
+    }
+  };
+
   return (
     <table className="report-table">
       <thead>
@@ -180,43 +195,78 @@ export function SalesSummaryTable({ rows, isAdmin }: TableProps<any>) {
           <th style={{ textAlign: 'right' }}>净销售额</th>
           {isAdmin && <th style={{ textAlign: 'right' }}>销售总成本</th>}
           {isAdmin && <th style={{ textAlign: 'right' }}>退货成本信用</th>}
-          {isAdmin && <th style={{ textAlign: 'right' }}>销售毛利</th>}
+          {isAdmin && <th style={{ textAlign: 'right' }}>销售毛利 / 毛利率</th>}
+          {isAdmin && <th>毛利覆盖与分母</th>}
           <th style={{ textAlign: 'right' }}>实际收款</th>
           <th style={{ textAlign: 'right' }}>实际退款</th>
         </tr>
       </thead>
       <tbody>
-        {rows.map((r, idx) => (
-          <tr key={idx}>
-            <td style={{ fontWeight: 500 }}>
-              {formatShanghaiDate(r.periodStart)} 至 {formatShanghaiDate(r.periodEnd)}
-            </td>
-            <td style={{ textAlign: 'right' }} className="tabular-nums font-mono">{formatQuantity(r.orderCount)}</td>
-            <td style={{ textAlign: 'right' }} className="tabular-nums font-mono">¥{r.grossSalesAmount}</td>
-            <td style={{ textAlign: 'right', color: 'var(--danger)' }} className="tabular-nums font-mono">-¥{r.returnAmount}</td>
-            <td style={{ textAlign: 'right', fontWeight: 600 }} className="tabular-nums font-mono">¥{r.netSalesAmount}</td>
-            {isAdmin && <td style={{ textAlign: 'right' }} className="tabular-nums font-mono">¥{r.salesCostAmount}</td>}
-            {isAdmin && <td style={{ textAlign: 'right', color: 'var(--success)' }} className="tabular-nums font-mono">¥{r.returnCostCreditAmount}</td>}
-            {isAdmin && (
-              <td
-                style={{
-                  textAlign: 'right',
-                  fontWeight: 600,
-                  color: Number(r.grossProfit) >= 0 ? 'var(--success)' : 'var(--danger)',
-                }}
-                className="tabular-nums font-mono"
-              >
-                ¥{r.grossProfit}
+        {rows.map((r, idx) => {
+          const gpUnavailable = r.grossProfit === null || r.grossProfit === undefined || r.profitCoverage === 'unavailable';
+          return (
+            <tr key={idx}>
+              <td style={{ fontWeight: 500 }}>
+                {formatShanghaiDate(r.periodStart)} 至 {formatShanghaiDate(r.periodEnd)}
               </td>
-            )}
-            <td style={{ textAlign: 'right', color: r.receiptAmount !== null ? 'var(--success)' : 'var(--text-subtle)' }} className="tabular-nums font-mono">
-              {r.receiptAmount !== null ? `+¥${r.receiptAmount}` : '不可分摊'}
-            </td>
-            <td style={{ textAlign: 'right', color: r.refundAmount !== null ? 'var(--danger)' : 'var(--text-subtle)' }} className="tabular-nums font-mono">
-              {r.refundAmount !== null ? `-¥${r.refundAmount}` : '不可分摊'}
-            </td>
-          </tr>
-        ))}
+              <td style={{ textAlign: 'right' }} className="tabular-nums font-mono">{formatQuantity(r.orderCount)}</td>
+              <td style={{ textAlign: 'right' }} className="tabular-nums font-mono">¥{r.grossSalesAmount}</td>
+              <td style={{ textAlign: 'right', color: 'var(--danger)' }} className="tabular-nums font-mono">-¥{r.returnAmount}</td>
+              <td style={{ textAlign: 'right', fontWeight: 600 }} className="tabular-nums font-mono">¥{r.netSalesAmount}</td>
+              {isAdmin && (
+                <td style={{ textAlign: 'right' }} className="tabular-nums font-mono">
+                  {r.salesCostAmount !== null && r.salesCostAmount !== undefined ? `¥${r.salesCostAmount}` : '不可用'}
+                </td>
+              )}
+              {isAdmin && (
+                <td style={{ textAlign: 'right', color: 'var(--success)' }} className="tabular-nums font-mono">
+                  {r.returnCostCreditAmount !== null && r.returnCostCreditAmount !== undefined ? `¥${r.returnCostCreditAmount}` : '不可用'}
+                </td>
+              )}
+              {isAdmin && (
+                <td
+                  style={{
+                    textAlign: 'right',
+                    fontWeight: 600,
+                    color: gpUnavailable ? 'var(--text-subtle)' : Number(r.grossProfit) >= 0 ? 'var(--success)' : 'var(--danger)',
+                  }}
+                  className="tabular-nums font-mono"
+                >
+                  {gpUnavailable ? (
+                    '历史毛利不可用'
+                  ) : (
+                    <>
+                      <div>¥{r.grossProfit}</div>
+                      {r.grossMarginPercent && (
+                        <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>毛利率 {r.grossMarginPercent}%</div>
+                      )}
+                    </>
+                  )}
+                </td>
+              )}
+              {isAdmin && (
+                <td style={{ fontSize: '11px' }}>
+                  <div>{coverageLabel(r.profitCoverage)}</div>
+                  {r.profitCoverage === 'partial' && r.profitSalesAmount !== null && r.profitSalesAmount !== undefined && (
+                    <div style={{ color: 'var(--text-muted)' }}>分母可计毛利额: ¥{r.profitSalesAmount}</div>
+                  )}
+                  {(r.excludedCostLines > 0 || r.unconvertedLines > 0) && (
+                    <div style={{ color: 'var(--warning)' }}>
+                      {r.excludedCostLines > 0 ? `缺成本剔除${r.excludedCostLines}行 ` : ''}
+                      {r.unconvertedLines > 0 ? `未换算${r.unconvertedLines}行` : ''}
+                    </div>
+                  )}
+                </td>
+              )}
+              <td style={{ textAlign: 'right', color: r.receiptAmount !== null ? 'var(--success)' : 'var(--text-subtle)' }} className="tabular-nums font-mono">
+                {r.receiptAmount !== null ? `+¥${r.receiptAmount}` : '不可分摊'}
+              </td>
+              <td style={{ textAlign: 'right', color: r.refundAmount !== null ? 'var(--danger)' : 'var(--text-subtle)' }} className="tabular-nums font-mono">
+                {r.refundAmount !== null ? `-¥${r.refundAmount}` : '不可分摊'}
+              </td>
+            </tr>
+          );
+        })}
       </tbody>
     </table>
   );
@@ -375,7 +425,9 @@ export function CustomerBalancesTable({ rows }: TableProps<any>) {
             </td>
             <td style={{ textAlign: 'right' }} className="tabular-nums font-mono">¥{r.receivableBalance}</td>
             <td style={{ textAlign: 'right', color: 'var(--success)' }} className="tabular-nums font-mono">¥{r.creditBalance}</td>
-            <td style={{ textAlign: 'right', color: 'var(--info)' }} className="tabular-nums font-mono">¥{r.unallocatedAmount}</td>
+            <td style={{ textAlign: 'right', color: r.unallocatedAmount === null ? 'var(--warning)' : 'var(--info)' }} className="tabular-nums font-mono">
+              {r.unallocatedAmount === null ? '不可用 (未核实)' : `¥${r.unallocatedAmount}`}
+            </td>
             <td style={{ textAlign: 'center' }} className="font-mono">v{r.version}</td>
             <td>{formatShanghaiInstant(r.asOf)}</td>
           </tr>
@@ -402,7 +454,15 @@ export function CashFlowTable({ rows }: TableProps<any>) {
       <tbody>
         {rows.map((r, idx) => (
           <tr key={idx}>
-            <td>{formatShanghaiInstant(r.occurredAt)}</td>
+            <td>
+              {r.businessDate ? (
+                <span>
+                  {r.businessDate} <span style={{ fontSize: '10px', color: 'var(--text-muted)' }}>(原业务日)</span>
+                </span>
+              ) : (
+                formatShanghaiInstant(r.occurredAt)
+              )}
+            </td>
             <td>{formatShanghaiInstant(r.recordedAt)}</td>
             <td style={{ textAlign: 'center' }}>
               <span className={`badge ${r.kind === 'receipt' ? 'badge-success' : 'badge-danger'}`} style={{ fontSize: '11px' }}>
@@ -479,6 +539,203 @@ export function InventoryLossTable({ rows }: TableProps<any>) {
   );
 }
 
+export function PurchaseSummaryTable({ rows }: TableProps<any>) {
+  return (
+    <table className="report-table">
+      <thead>
+        <tr>
+          <th>供应商</th>
+          <th style={{ textAlign: 'right' }}>采购单数</th>
+          <th style={{ textAlign: 'right' }}>采购总额</th>
+          <th style={{ textAlign: 'right' }}>采购退货</th>
+          <th style={{ textAlign: 'right' }}>净采购额</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r, idx) => (
+          <tr key={idx}>
+            <td style={{ fontWeight: 600 }}>{r.supplierName || '全部供应商汇总'}</td>
+            <td style={{ textAlign: 'right' }} className="tabular-nums font-mono">{formatQuantity(r.purchaseCount)}</td>
+            <td style={{ textAlign: 'right' }} className="tabular-nums font-mono">¥{r.purchaseAmount}</td>
+            <td style={{ textAlign: 'right', color: 'var(--danger)' }} className="tabular-nums font-mono">-¥{r.returnAmount}</td>
+            <td style={{ textAlign: 'right', fontWeight: 700 }} className="tabular-nums font-mono">¥{r.netPurchaseAmount}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+export function SalesRankingTable({ rows }: TableProps<any>) {
+  return (
+    <table className="report-table">
+      <thead>
+        <tr>
+          <th>排名</th>
+          <th>维度</th>
+          <th>名称</th>
+          <th style={{ textAlign: 'right' }}>订单笔数</th>
+          <th style={{ textAlign: 'right' }}>净销量 (基础)</th>
+          <th style={{ textAlign: 'right' }}>净销售额</th>
+          <th style={{ textAlign: 'right' }}>未换算行</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r, idx) => (
+          <tr key={idx}>
+            <td className="font-mono">#{idx + 1}</td>
+            <td><span className="badge badge-default">{r.dimension === 'customer' ? '客户' : '商品'}</span></td>
+            <td style={{ fontWeight: 600 }}>{r.name}</td>
+            <td style={{ textAlign: 'right' }} className="tabular-nums font-mono">{formatQuantity(r.orderCount)}</td>
+            <td style={{ textAlign: 'right' }} className="tabular-nums font-mono">
+              {r.netQuantityBase !== null ? `${formatQuantity(r.netQuantityBase)} ${r.baseUnitName || ''}` : '不可用 (含未换算行)'}
+            </td>
+            <td style={{ textAlign: 'right', fontWeight: 700 }} className="tabular-nums font-mono">¥{r.netSalesAmount}</td>
+            <td style={{ textAlign: 'right', color: r.unconvertedLines > 0 ? 'var(--warning)' : 'var(--text-subtle)' }}>
+              {r.unconvertedLines}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+export function PriceTrendTable({ rows }: TableProps<any>) {
+  return (
+    <table className="report-table">
+      <thead>
+        <tr>
+          <th>期间</th>
+          <th>类型</th>
+          <th>商品</th>
+          <th>基础单位</th>
+          <th style={{ textAlign: 'right' }}>总金额</th>
+          <th style={{ textAlign: 'right' }}>基础总量</th>
+          <th style={{ textAlign: 'right' }}>加权均价</th>
+          <th style={{ textAlign: 'right' }}>未换算行</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r, idx) => (
+          <tr key={idx}>
+            <td>{formatShanghaiDate(r.periodStart)}</td>
+            <td><span className={`badge ${r.kind === 'sale' ? 'badge-info' : 'badge-warning'}`}>{r.kind === 'sale' ? '销售均价' : '采购均价'}</span></td>
+            <td style={{ fontWeight: 600 }}>{r.productName}</td>
+            <td>{r.baseUnitName}</td>
+            <td style={{ textAlign: 'right' }} className="tabular-nums font-mono">¥{r.amount}</td>
+            <td style={{ textAlign: 'right' }} className="tabular-nums font-mono">{formatQuantity(r.quantityBase)}</td>
+            <td style={{ textAlign: 'right', fontWeight: 700 }} className="tabular-nums font-mono">
+              {r.averageBasePrice !== null ? `¥${r.averageBasePrice}` : '不可用'}
+            </td>
+            <td style={{ textAlign: 'right', color: r.unconvertedLines > 0 ? 'var(--warning)' : 'var(--text-subtle)' }}>
+              {r.unconvertedLines}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+export function InventoryMovementsTable({ rows, isAdmin, nameResolvers }: TableProps<any>) {
+  return (
+    <table className="report-table">
+      <thead>
+        <tr>
+          <th>来源</th>
+          <th>发生时间</th>
+          <th>流水类型</th>
+          <th>仓库</th>
+          <th>商品</th>
+          <th>批次 / 事件</th>
+          <th style={{ textAlign: 'right' }}>基础数量变动</th>
+          {isAdmin && <th style={{ textAlign: 'right' }}>成本变动</th>}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r, idx) => (
+          <tr key={idx}>
+            <td>
+              <span className={`badge ${r.origin === 'legacy' ? 'badge-warning' : 'badge-info'}`} style={{ fontSize: '10px' }}>
+                {r.origin === 'legacy' ? '历史导入' : '当前系统'}
+              </span>
+            </td>
+            <td>
+              {r.businessDate ? (
+                <span>
+                  {r.businessDate} <span style={{ fontSize: '10px', color: 'var(--text-muted)' }}>(原业务日)</span>
+                </span>
+              ) : (
+                formatShanghaiInstant(r.at)
+              )}
+            </td>
+            <td>{r.kind}</td>
+            <td>{r.warehouseName || (r.warehouseId ? nameResolvers?.warehouses?.[r.warehouseId] || r.warehouseId.slice(0, 8) : '—')}</td>
+            <td style={{ fontWeight: 600 }}>{r.productName}</td>
+            <td className="font-mono" style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+              {[r.batchId ? `批次#${String(r.batchId).slice(0, 8)}` : '', r.eventId ? `事件#${String(r.eventId).slice(0, 8)}` : ''].filter(Boolean).join(' · ') || '—'}
+            </td>
+            <td style={{ textAlign: 'right', fontWeight: 600 }} className="tabular-nums font-mono">
+              {r.quantityDeltaBase !== null ? r.quantityDeltaBase : '未换算'}
+            </td>
+            {isAdmin && (
+              <td style={{ textAlign: 'right' }} className="tabular-nums font-mono">
+                {r.costDelta !== null ? `¥${r.costDelta}` : '不可用'}
+              </td>
+            )}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+export function SupplierCashFlowTable({ rows }: TableProps<any>) {
+  const kindLabels: Record<string, string> = {
+    payment: '付供应商款',
+    refund: '收到供应商退款',
+    payment_reversal: '付款冲正',
+    refund_reversal: '退款冲正',
+  };
+  return (
+    <table className="report-table">
+      <thead>
+        <tr>
+          <th>来源</th>
+          <th>发生时间</th>
+          <th>供应商</th>
+          <th>流水类型</th>
+          <th style={{ textAlign: 'right' }}>金额</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r, idx) => (
+          <tr key={idx}>
+            <td>
+              <span className={`badge ${r.origin === 'legacy' ? 'badge-warning' : 'badge-info'}`} style={{ fontSize: '10px' }}>
+                {r.origin === 'legacy' ? '历史导入' : '当前系统'}
+              </span>
+            </td>
+            <td>
+              {r.businessDate ? (
+                <span>
+                  {r.businessDate} <span style={{ fontSize: '10px', color: 'var(--text-muted)' }}>(原业务日)</span>
+                </span>
+              ) : (
+                formatShanghaiInstant(r.at)
+              )}
+            </td>
+            <td style={{ fontWeight: 600 }}>{r.supplierName}</td>
+            <td><span className="badge badge-default">{kindLabels[r.kind] ?? r.kind}</span></td>
+            <td style={{ textAlign: 'right', fontWeight: 700 }} className="tabular-nums font-mono">¥{r.amount}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
 export interface ReportResultViewerProps {
   result: ReportResult;
   isAdmin: boolean;
@@ -487,6 +744,7 @@ export interface ReportResultViewerProps {
     customers?: Record<string, string>;
     products?: Record<string, string>;
     warehouses?: Record<string, string>;
+    suppliers?: Record<string, string>;
   };
 }
 
@@ -518,6 +776,16 @@ export function ReportResultViewer({
         return <CashFlowTable rows={result.rows} isAdmin={isAdmin} />;
       case 'inventory_loss':
         return <InventoryLossTable rows={result.rows} isAdmin={isAdmin} />;
+      case 'purchase_summary':
+        return <PurchaseSummaryTable rows={result.rows} isAdmin={isAdmin} />;
+      case 'sales_ranking':
+        return <SalesRankingTable rows={result.rows} isAdmin={isAdmin} />;
+      case 'price_trend':
+        return <PriceTrendTable rows={result.rows} isAdmin={isAdmin} />;
+      case 'inventory_movements':
+        return <InventoryMovementsTable rows={result.rows} isAdmin={isAdmin} nameResolvers={nameResolvers} />;
+      case 'supplier_cash_flow':
+        return <SupplierCashFlowTable rows={result.rows} isAdmin={isAdmin} />;
       default:
         return (
           <div style={{ padding: '24px', color: 'var(--danger)' }}>
@@ -597,18 +865,25 @@ export function ReportResultViewer({
           {(result.normalizedQuery.filters && (
               result.normalizedQuery.filters.customerIds?.length ||
               result.normalizedQuery.filters.productIds?.length ||
-              result.normalizedQuery.filters.warehouseIds?.length
+              result.normalizedQuery.filters.warehouseIds?.length ||
+              result.normalizedQuery.filters.supplierIds?.length
             )) && (
             <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', fontSize: '11px', color: 'var(--text-main)' }}>
               {(() => {
                 const cIds = result.normalizedQuery.filters?.customerIds || [];
                 const pIds = result.normalizedQuery.filters?.productIds || [];
                 const wIds = result.normalizedQuery.filters?.warehouseIds || [];
+                const sIds = result.normalizedQuery.filters?.supplierIds || [];
                 return (
                   <>
                     {cIds.length > 0 && (
                       <span className="badge" style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-default)' }}>
                         <strong>客户:</strong> {cIds.map(id => nameResolvers?.customers?.[id] || `${id.substring(0, 8)}...`).join(', ')}
+                      </span>
+                    )}
+                    {sIds.length > 0 && (
+                      <span className="badge" style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-default)' }}>
+                        <strong>供应商:</strong> {sIds.map(id => nameResolvers?.suppliers?.[id] || `${id.substring(0, 8)}...`).join(', ')}
                       </span>
                     )}
                     {pIds.length > 0 && (
@@ -636,6 +911,57 @@ export function ReportResultViewer({
               {JSON.stringify(result.normalizedQuery, null, 2)}
             </pre>
           </details>
+        </div>
+      )}
+
+      {/* Coverage & History Gaps Alert */}
+      {'coverage' in result && result.coverage && (
+        <div
+          style={{
+            padding: '10px 16px',
+            background:
+              result.coverage.historyGaps ||
+              result.coverage.unconvertedLines > 0 ||
+              result.coverage.missingAmounts > 0 ||
+              result.coverage.missingCosts > 0 ||
+              (result.coverage.impreciseDateLines ?? 0) > 0
+                ? '#fffbeb'
+                : '#eff6ff',
+            borderBottom: '1px solid var(--border-default)',
+            fontSize: '12px',
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: '8px',
+            alignItems: 'center',
+          }}
+        >
+          <strong>跨源覆盖口径：</strong>
+          {result.coverage.legacyIntervals.length === 0 ? (
+            <span className="badge badge-default" style={{ fontSize: '11px' }}>当前系统记录</span>
+          ) : (
+            result.coverage.legacyIntervals.map((iv, idx) => (
+              <span key={idx} className="badge badge-info" style={{ fontSize: '11px' }}>
+                历史区间 {iv.source}: {formatShanghaiDate(iv.start)}~{formatShanghaiDate(iv.end)} (切换点 {formatShanghaiDate(iv.cutoverAt)})
+              </span>
+            ))
+          )}
+          {result.coverage.historyGaps && (
+            <span className="badge badge-warning" style={{ fontSize: '11px' }}>存在历史数据时间缺口</span>
+          )}
+          {(result.coverage.impreciseDateLines ?? 0) > 0 && (
+            <span className="badge badge-warning" style={{ fontSize: '11px' }}>
+              边界仅知日期无法精确归期，已排除 {result.coverage.impreciseDateLines} 行
+            </span>
+          )}
+          {result.coverage.unconvertedLines > 0 && (
+            <span className="badge badge-warning" style={{ fontSize: '11px' }}>未换算单位 {result.coverage.unconvertedLines} 行</span>
+          )}
+          {result.coverage.missingAmounts > 0 && (
+            <span className="badge badge-warning" style={{ fontSize: '11px' }}>缺少有效金额 {result.coverage.missingAmounts} 行</span>
+          )}
+          {result.coverage.missingCosts > 0 && (
+            <span className="badge badge-warning" style={{ fontSize: '11px' }}>缺成本未计毛利 {result.coverage.missingCosts} 行</span>
+          )}
         </div>
       )}
 

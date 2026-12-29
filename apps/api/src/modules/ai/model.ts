@@ -7,7 +7,7 @@ export interface ModelAdapter {
  explain?(input:{report:SchemaValue<'ReportResult'>;canonicalSummary:string},signal:AbortSignal):Promise<unknown>;
 }
 export interface ResponsesConfig {apiKey:string;model:string;endpoint?:string;fetch?:typeof globalThis.fetch;maxOutputTokens?:number}
-const entitySchema={type:'object',properties:{type:{type:'string',enum:['customer','product','warehouse','batch']},term:{type:'string'}},required:['type','term'],additionalProperties:false};
+const entitySchema={type:'object',properties:{type:{type:'string',enum:['customer','product','warehouse','batch','supplier']},term:{type:'string'}},required:['type','term'],additionalProperties:false};
 const planSchema={type:'object',properties:{action:{type:'string',enum:['query','clarify','unsupported']},queryJson:{type:['string','null']},entities:{type:'array',items:entitySchema},question:{type:['string','null']}},required:['action','queryJson','entities','question'],additionalProperties:false};
 /** Native fetch only; no provider SDK or database credential enters model inputs. */
 export function createResponsesAdapter(config:ResponsesConfig):ModelAdapter{
@@ -32,7 +32,7 @@ export function createResponsesAdapter(config:ResponsesConfig):ModelAdapter{
  return {
   reference:config.model.slice(0,200),
   async plan(input,signal){
-   const instructions=`你只将管理员中文经营问题转为受控只读报表意图。绝不生成或执行SQL、业务写入、工具调用。业务时区Asia/Shanghai；本月比较默认mtd_previous/ordered，包含本期零购买组合，退货单列。用户要求完整月才calendar_months；明确日期才custom。queryJson仅为ReportQuery的JSON文本，无SQL和其他字段；实体名称/简称/编码放entities，禁止自行填entity ID过滤。实体必须由后端候选解析，不能猜测UUID。含歧义期间请action=clarify并给问题，无可执行query时queryJson=null。写操作/任意SQL及白名单外能力action=unsupported。分组过滤按该类型允许组合，不将不同商品基础单位相加。ReportQuery schema=${JSON.stringify(openapiDocument.components.schemas.ReportQuery)}。ReportPeriod=${JSON.stringify(openapiDocument.components.schemas.ReportPeriod)}。ReportFilters=${JSON.stringify(openapiDocument.components.schemas.ReportFilters)}。Id是UUID，Quantity是安全非负整数。entities.type只能customer/product/warehouse/batch，term是原问题中的相应实体文字。`;
+   const instructions=`你只将管理员中文经营问题转为受控只读报表意图。绝不生成或执行SQL、业务写入、工具调用。业务时区Asia/Shanghai；本月比较默认mtd_previous/ordered，包含本期零购买组合，退货单列。用户要求完整月才calendar_months；明确日期才custom。queryJson仅为ReportQuery的JSON文本，无SQL和其他字段；实体名称/简称/编码放entities，禁止自行填entity ID过滤。实体必须由后端候选解析，不能猜测UUID。含歧义期间请action=clarify并给问题，无可执行query时queryJson=null。写操作/任意SQL及白名单外能力action=unsupported。采购净额和供应商汇总用purchase_summary，供应商收付用supplier_cash_flow，排行用sales_ranking，进销价格用price_trend，库存变动用inventory_movements。历史毛利不可用，跨期毛利只针对成本齐全的销售，不估算毛利增幅。一次只查询一张报表。同时问跨期销量和毛利，优先用customer_product_comparison比较销量，说明历史毛利不可用，可另查sales_summary；若指标不在同一张报表且意图不明，先澄清要查的指标。分组过滤按该类型允许组合，不将不同商品基础单位相加。ReportQuery schema=${JSON.stringify(openapiDocument.components.schemas.ReportQuery)}。ReportPeriod=${JSON.stringify(openapiDocument.components.schemas.ReportPeriod)}。ReportFilters=${JSON.stringify(openapiDocument.components.schemas.ReportFilters)}。Id是UUID，Quantity是安全非负整数。entities.type只能customer/product/warehouse/batch/supplier，term是原问题中的相应实体文字。`;
    const output=await generate(instructions,input,planSchema,signal);
    if(!output||typeof output!=='object')return output;
    const value=output as Record<string,unknown>;

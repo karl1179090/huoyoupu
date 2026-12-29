@@ -1,15 +1,14 @@
 import React, { useState, useEffect, useRef } from 'react';
-import type { Customer, Address, PriceRule, Product, PriceQuote } from '../../api/types.js';
+import type { Customer, CustomerPriceTier, Address, PriceRule, Product, PriceQuote } from '../../api/types.js';
 import * as api from '../../api/client.js';
 import { WarehouseListPage } from './WarehouseListPage.js';
+import { PRICE_TIER_LABELS } from '../sales/components/entryLogic.js';
+import { QUOTE_SOURCE_LABELS } from '../sales/components/batchPickerLogic.js';
 import {
-  UsersIcon,
   SearchIcon,
   PlusIcon,
   EditIcon,
   TrashIcon,
-  AlertCircleIcon,
-  CheckIcon,
 } from '../../components/icons/index.js';
 
 export interface CustomerListPageProps {
@@ -105,6 +104,7 @@ export function CustomerListPage({ onNavigateToSource }: CustomerListPageProps =
   const [contactName, setContactName] = useState('');
   const [phone, setPhone] = useState('');
   const [notes, setNotes] = useState('');
+  const [priceTier, setPriceTier] = useState<CustomerPriceTier>('retail');
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
 
@@ -115,6 +115,7 @@ export function CustomerListPage({ onNavigateToSource }: CustomerListPageProps =
   const [editContact, setEditContact] = useState('');
   const [editPhone, setEditPhone] = useState('');
   const [editNotes, setEditNotes] = useState('');
+  const [editPriceTier, setEditPriceTier] = useState<CustomerPriceTier>('retail');
   const [editActive, setEditActive] = useState(true);
   const [savingCustomer, setSavingCustomer] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
@@ -204,6 +205,7 @@ export function CustomerListPage({ onNavigateToSource }: CustomerListPageProps =
         contactName: contactName.trim() || undefined,
         phone: phone.trim() || undefined,
         notes: notes.trim() || undefined,
+        priceTier,
       });
       setCreateModalOpen(false);
       setCode('');
@@ -211,6 +213,7 @@ export function CustomerListPage({ onNavigateToSource }: CustomerListPageProps =
       setContactName('');
       setPhone('');
       setNotes('');
+      setPriceTier('retail');
       await loadCustomers();
     } catch (err: unknown) {
       setCreateError(err instanceof Error ? err.message : '创建客户失败');
@@ -225,6 +228,7 @@ export function CustomerListPage({ onNavigateToSource }: CustomerListPageProps =
     setEditContact(cust.contactName || '');
     setEditPhone(cust.phone || '');
     setEditNotes(cust.notes || '');
+    setEditPriceTier(cust.priceTier ?? 'retail');
     setEditActive(cust.active);
     setEditError(null);
     setEditModalOpen(true);
@@ -242,6 +246,7 @@ export function CustomerListPage({ onNavigateToSource }: CustomerListPageProps =
         contactName: editContact.trim() || '',
         phone: editPhone.trim() || '',
         notes: editNotes.trim() || '',
+        priceTier: editPriceTier,
         active: editActive,
       });
       setSelectedCustomer(updated);
@@ -716,6 +721,7 @@ export function CustomerListPage({ onNavigateToSource }: CustomerListPageProps =
             <tr>
               <th>客户编码</th>
               <th>客户名称</th>
+              <th>价格等级</th>
               <th>主联系人</th>
               <th>联系电话</th>
               <th>配送地址清单</th>
@@ -725,9 +731,9 @@ export function CustomerListPage({ onNavigateToSource }: CustomerListPageProps =
           </thead>
           <tbody>
             {loading && customers.length === 0 ? (
-              <tr><td colSpan={7} style={{ textAlign: 'center', padding: '32px' }}>加载中...</td></tr>
+              <tr><td colSpan={8} style={{ textAlign: 'center', padding: '32px' }}>加载中...</td></tr>
             ) : customers.length === 0 ? (
-              <tr><td colSpan={7} style={{ textAlign: 'center', padding: '32px' }}>未找到客户资料</td></tr>
+              <tr><td colSpan={8} style={{ textAlign: 'center', padding: '32px' }}>未找到客户资料</td></tr>
             ) : (
               customers.map(c => (
                 <tr key={c.id} style={{ opacity: c.active ? 1 : 0.6 }}>
@@ -735,6 +741,11 @@ export function CustomerListPage({ onNavigateToSource }: CustomerListPageProps =
                   <td>
                     <div style={{ fontWeight: 600 }}>{c.name}</div>
                     {c.notes && <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>{c.notes}</div>}
+                  </td>
+                  <td>
+                    <span className={`badge ${c.priceTier === 'key_account' ? 'badge-warning' : c.priceTier === 'wholesale' ? 'badge-info' : 'badge-default'}`}>
+                      {PRICE_TIER_LABELS[c.priceTier ?? 'retail']}
+                    </span>
                   </td>
                   <td>{c.contactName || '无'}</td>
                   <td>{c.phone || '无'}</td>
@@ -830,6 +841,14 @@ export function CustomerListPage({ onNavigateToSource }: CustomerListPageProps =
                   </div>
                 </div>
                 <div>
+                  <label style={{ display: 'block', fontSize: '12px', fontWeight: 500, marginBottom: '4px' }}>客户价格等级</label>
+                  <select className="select" value={priceTier} onChange={e => setPriceTier(e.target.value as CustomerPriceTier)}>
+                    <option value="retail">零售</option>
+                    <option value="wholesale">批发</option>
+                    <option value="key_account">大客户</option>
+                  </select>
+                </div>
+                <div>
                   <label style={{ display: 'block', fontSize: '12px', fontWeight: 500, marginBottom: '4px' }}>客户备注说明</label>
                   <input type="text" className="input" value={notes} onChange={e => setNotes(e.target.value)} placeholder="结款账期或特殊要求..." />
                 </div>
@@ -871,6 +890,14 @@ export function CustomerListPage({ onNavigateToSource }: CustomerListPageProps =
                     <label style={{ display: 'block', fontSize: '12px', fontWeight: 500, marginBottom: '4px' }}>联系电话</label>
                     <input type="text" className="input" value={editPhone} onChange={e => setEditPhone(e.target.value)} />
                   </div>
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '12px', fontWeight: 500, marginBottom: '4px' }}>客户价格等级</label>
+                  <select className="select" value={editPriceTier} onChange={e => setEditPriceTier(e.target.value as CustomerPriceTier)}>
+                    <option value="retail">零售</option>
+                    <option value="wholesale">批发</option>
+                    <option value="key_account">大客户</option>
+                  </select>
                 </div>
                 <div>
                   <label style={{ display: 'block', fontSize: '12px', fontWeight: 500, marginBottom: '4px' }}>客户备注说明</label>
@@ -1124,7 +1151,7 @@ export function CustomerListPage({ onNavigateToSource }: CustomerListPageProps =
               {/* Price hierarchy explanation & live quotation check */}
               <div style={{ background: 'var(--bg-subtle, #f8f9fa)', border: '1px solid var(--border-default)', borderRadius: 'var(--radius-sm, 6px)', padding: '10px 12px' }}>
                 <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: 0, marginBottom: priceQuotePreview ? '8px' : 0 }}>
-                  开单计价来源层级：<strong>历史成交价 &gt; 客户专属价 &gt; 单位默认售价</strong>
+                  开单计价来源层级：<strong>本系统最近成交 &gt; 已核实旧单成交 &gt; 客户专属价 &gt; 客户等级价 &gt; 默认零售价 &gt; 须手填单价</strong>
                 </p>
 
                 {quotePreviewLoading ? (
@@ -1134,24 +1161,33 @@ export function CustomerListPage({ onNavigateToSource }: CustomerListPageProps =
                     <div>
                       <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>当前执行单价：</span>
                       <span className="tabular-nums" style={{ fontWeight: 700, fontSize: '15px', color: 'var(--accent)', marginLeft: '4px' }}>
-                        ¥{priceQuotePreview.unitPrice}
+                        {priceQuotePreview.unitPrice ? `¥${priceQuotePreview.unitPrice}` : '需人工填写或选择'}
                       </span>
                       <span
                         className="badge"
                         style={{
                           marginLeft: '8px',
-                          background: priceQuotePreview.source === 'history' ? 'var(--info-bg, #e0f2fe)' : priceQuotePreview.source === 'customer_rule' ? 'var(--warning-bg, #fef3c7)' : 'var(--bg-default)',
+                          background: priceQuotePreview.source === 'history' || priceQuotePreview.source === 'legacy'
+                            ? 'var(--info-bg, #e0f2fe)'
+                            : priceQuotePreview.source === 'customer_rule' || priceQuotePreview.source === 'ambiguous'
+                            ? 'var(--warning-bg, #fef3c7)'
+                            : 'var(--bg-default)',
                           color: 'var(--text-main)',
                         }}
                       >
-                        {priceQuotePreview.source === 'history' ? '历史成交价 (最高优先级)' : priceQuotePreview.source === 'customer_rule' ? '客户专属合同价' : '商品默认售价'}
+                        {QUOTE_SOURCE_LABELS[priceQuotePreview.source] ?? priceQuotePreview.source}
                       </span>
+                      {priceQuotePreview.sourceDate && (
+                        <span style={{ fontSize: '11px', color: 'var(--text-muted)', marginLeft: '6px' }}>
+                          原日期 {priceQuotePreview.sourceDate}
+                        </span>
+                      )}
                     </div>
 
                     {priceQuotePreview.source === 'history' && priceQuotePreview.sourceOrderId && (
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                         <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                          来源单: <span className="font-mono">{priceQuotePreview.sourceOrderId}</span>
+                          来源单: <span className="font-mono">{priceQuotePreview.sourceOrderNo || priceQuotePreview.sourceOrderId}</span>
                         </span>
                         <button
                           type="button"

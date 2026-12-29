@@ -13,23 +13,22 @@ export function source(entityType:SourceRef['entityType'],id:string,recordedAt:D
 export function assertBound(count:number,max:number):void{if(count>max)throw new AppError('UNSUPPORTED_QUERY',422,'查询来源过多，请缩小范围');}
 export function entityFilters(normalized:NormalizedReport){const f=normalized.query.filters;return [f?.customerIds??null,f?.productIds??null,f?.warehouseIds??null];}
 export async function commercialSources(sql:Sql,n:NormalizedReport,max:number):Promise<SourceSet<CommercialFact>>{
- const ranges=[n.currentPeriod!,...(n.baselinePeriod?[n.baselinePeriod]:[])];
- const start=ranges.map(p=>p.start).sort()[0]!,end=ranges.map(p=>p.end).sort().at(-1)!;
- const values=[...entityFilters(n),start,end,max+1];
+ const current=n.currentPeriod!,baseline=n.baselinePeriod;
+ const values=[...entityFilters(n),current.start,current.end,max+1,baseline?.start,baseline?.end];
  // Current revision is the commercial truth; confirmed_at remains the original period.
  const sales=await sql.query<{fact:CommercialFact;revision_id:string;revision_no:string;created_at:Date;order_id:string}>(`SELECT jsonb_build_object('kind','sale','orderId',o.id,'at',o.confirmed_at,'customerId',o.customer_id,'customerName',c.name,
  'productId',l.product_id,'productName',p.name,'baseUnitName',u.name,'warehouseId',l.warehouse_id,'quantityBase',l.quantity_base,'amount',l.net_amount::text,'costAmount',l.cost_amount::text) AS fact,
  r.id AS revision_id,r.revision_no,r.created_at,o.id AS order_id
  FROM sales_orders o JOIN order_revisions r ON r.id=o.current_revision_id JOIN revision_lines l ON l.revision_id=r.id
  JOIN customers c ON c.id=o.customer_id JOIN products p ON p.id=l.product_id JOIN product_units u ON u.id=p.base_unit_id
- WHERE o.status='confirmed' AND o.confirmed_at>=$4 AND o.confirmed_at<$5
+ WHERE o.status='confirmed' AND ((o.confirmed_at>=$4 AND o.confirmed_at<$5) OR (o.confirmed_at>=$7 AND o.confirmed_at<$8))
  AND ($1::uuid[] IS NULL OR o.customer_id=ANY($1)) AND ($2::uuid[] IS NULL OR l.product_id=ANY($2)) AND ($3::uuid[] IS NULL OR l.warehouse_id=ANY($3)) ORDER BY o.id,l.position LIMIT $6`,values);
  assertBound(sales.rows.length,max);
  const returns=await sql.query<{fact:CommercialFact;id:string;version:string;recorded_at:Date}>(`SELECT jsonb_build_object('kind','return','orderId',o.id,'at',r.confirmed_at,'customerId',o.customer_id,'customerName',c.name,
  'productId',l.product_id,'productName',p.name,'baseUnitName',u.name,'warehouseId',l.warehouse_id,'quantityBase',rl.quantity_base,'amount',rl.return_amount::text,'costAmount',rl.cost_credit_amount::text) AS fact,
  r.id,r.version,r.recorded_at FROM sales_returns r JOIN sales_orders o ON o.id=r.order_id JOIN return_lines rl ON rl.return_id=r.id JOIN revision_lines l ON l.id=rl.source_revision_line_id
  JOIN customers c ON c.id=o.customer_id JOIN products p ON p.id=l.product_id JOIN product_units u ON u.id=p.base_unit_id
- WHERE r.status='confirmed' AND o.status='confirmed' AND r.confirmed_at>=$4 AND r.confirmed_at<$5
+ WHERE r.status='confirmed' AND o.status='confirmed' AND ((r.confirmed_at>=$4 AND r.confirmed_at<$5) OR (r.confirmed_at>=$7 AND r.confirmed_at<$8))
  AND ($1::uuid[] IS NULL OR o.customer_id=ANY($1)) AND ($2::uuid[] IS NULL OR l.product_id=ANY($2)) AND ($3::uuid[] IS NULL OR l.warehouse_id=ANY($3)) ORDER BY r.id,rl.id LIMIT $6`,values);
  assertBound(sales.rows.length+returns.rows.length,max);
  return {rows:[...sales.rows,...returns.rows].map(row=>({...row.fact,at:iso(row.fact.at)})),sources:[...sales.rows.map(row=>source('order_revision',row.revision_id,row.created_at,Number(row.revision_no),`/api/v1/orders/${row.order_id}/revisions/${row.revision_id}`)),...returns.rows.map(row=>source('return',row.id,row.recorded_at,Number(row.version)))]};
@@ -68,9 +67,17 @@ export async function balanceSources(sql:Sql,n:NormalizedReport,max:number):Prom
  const result=await sql.query<{id:string;name:string;net:string;version:string;unallocated:string}>(`SELECT c.id,c.name,
  COALESCE((SELECT sum(e.amount_signed) FROM customer_ledger_entries e WHERE e.customer_id=c.id AND e.effective_at<=$1),0)::numeric(20,2)::text AS net,
  (1+(SELECT count(*) FROM customer_ledger_entries e WHERE e.customer_id=c.id AND e.effective_at<=$1))::text AS version,
- COALESCE((SELECT sum(-e.amount_signed-COALESCE((SELECT sum(CASE WHEN a.kind='allocate' THEN a.amount ELSE -a.amount END) FROM settlement_allocations a WHERE a.source_ledger_entry_id=e.id AND a.recorded_at<=$1),0))
- FROM customer_ledger_entries e WHERE e.customer_id=c.id AND e.effective_at<=$1 AND e.kind IN ('receipt','opening') AND e.amount_signed<0
- AND NOT EXISTS(SELECT 1 FROM customer_ledger_entries r WHERE r.reverses_id=e.id AND r.effective_at<=$1)),0)::numeric(20,2)::text AS unallocated
+ COALESCE((SELECT sum(COALESCE(-i.amount,r.credit_limit,-e.amount_signed)-
+   COALESCE((SELECT sum(CASE WHEN a.kind='allocate' THEN a.amount ELSE -a.amount END)
+     FROM settlement_allocations a WHERE a.source_ledger_entry_id=e.id AND a.recorded_at<=$1
+     AND a.source_opening_item_id IS NOT DISTINCT FROM i.id),0))
+ FROM customer_ledger_entries e
+ LEFT JOIN opening_balances b ON b.ledger_entry_id=e.id AND b.itemized
+ LEFT JOIN customer_opening_items i ON i.opening_id=b.id AND i.amount<0
+ LEFT JOIN independent_returns r ON r.ledger_entry_id=e.id
+ WHERE e.customer_id=c.id AND e.effective_at<=$1
+ AND (i.id IS NOT NULL OR r.credit_limit>0 OR (b.id IS NULL AND e.kind IN ('receipt','opening') AND e.amount_signed<0))
+ AND NOT EXISTS(SELECT 1 FROM customer_ledger_entries x WHERE x.reverses_id=e.id AND x.effective_at<=$1)),0)::numeric(20,2)::text AS unallocated
  FROM customers c WHERE ($2::uuid[] IS NULL OR c.id=ANY($2)) ORDER BY c.id LIMIT $3`,[n.pointAsOf,n.query.filters?.customerIds??null,max+1]);
  assertBound(result.rows.length,max);
  const entries=await sql.query<{id:string;customer_id:string;recorded_at:Date;source_version:string|null}>(`SELECT id,customer_id,recorded_at,source_version FROM customer_ledger_entries WHERE effective_at<=$1 AND ($2::uuid[] IS NULL OR customer_id=ANY($2)) ORDER BY id LIMIT $3`,[n.pointAsOf,n.query.filters?.customerIds??null,max+1]);

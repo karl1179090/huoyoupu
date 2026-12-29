@@ -10,11 +10,11 @@ const time = (name: string) => timestamp(name, { withTimezone: true });
 export const receipts = pgTable('receipts', {
   id: uuid('id').primaryKey(), receiptNo: varchar('receipt_no', { length: 64 }).notNull().unique(), kind: text('kind').notNull(), warehouseId: uuid('warehouse_id').notNull().references(() => warehouses.id),
   supplierReference: varchar('supplier_reference', { length: 200 }).notNull().default(''), receivedAt: time('received_at').notNull(), recordedAt: time('recorded_at').notNull().defaultNow(),
-  operatorId: uuid('operator_id').notNull(), operationId: uuid('operation_id').notNull().unique(),
-});
+  operatorId: uuid('operator_id').notNull(), operationId: uuid('operation_id').notNull(), purchaseId: uuid('purchase_id'),
+}, table => [unique().on(table.operationId, table.warehouseId), unique().on(table.purchaseId, table.warehouseId)]);
 export const receiptLines = pgTable('receipt_lines', {
   id: uuid('id').primaryKey(), receiptId: uuid('receipt_id').notNull().references(() => receipts.id), productId: uuid('product_id').notNull().references(() => products.id), unitId: uuid('unit_id').notNull(),
-  quantity: count('quantity').notNull(), multiplierSnapshot: count('multiplier_snapshot').notNull(), quantityBase: count('quantity_base').notNull(), inputUnitCost: price('input_unit_cost').notNull(), costAmount: money('cost_amount').notNull(),
+  quantity: numeric('quantity').notNull(), multiplierSnapshot: count('multiplier_snapshot').notNull(), quantityBase: count('quantity_base').notNull(), inputUnitCost: price('input_unit_cost').notNull(), costAmount: money('cost_amount').notNull(),
 }, table => [foreignKey({ columns: [table.unitId, table.productId], foreignColumns: [productUnits.id, productUnits.productId] })]);
 export const stockBalances = pgTable('stock_balances', {
   productId: uuid('product_id').notNull().references(() => products.id), warehouseId: uuid('warehouse_id').notNull().references(() => warehouses.id), quantityBase: count('quantity_base').notNull().default(0),
@@ -31,6 +31,7 @@ export const stocktakeLines = pgTable('stocktake_lines', {
 }, table => [foreignKey({ columns: [table.gainCostUnitId, table.productId], foreignColumns: [productUnits.id, productUnits.productId] }), unique().on(table.stocktakeId, table.productId, table.batchId).nullsNotDistinct()]);
 export const inventoryBatches = pgTable('inventory_batches', {
   id: uuid('id').primaryKey(), productId: uuid('product_id').notNull().references(() => products.id), warehouseId: uuid('warehouse_id').notNull().references(() => warehouses.id),
+  independentDispositionId: uuid('independent_disposition_id').unique(),
   sourceKind: text('source_kind').notNull(), receiptLineId: uuid('receipt_line_id').unique().references(() => receiptLines.id), stocktakeLineId: uuid('stocktake_line_id').unique().references(() => stocktakeLines.id),
   receivedAt: time('received_at').notNull(), recordedAt: time('recorded_at').notNull().defaultNow(), costUnitId: uuid('cost_unit_id').notNull(), multiplierSnapshot: count('multiplier_snapshot').notNull(), inputUnitCost: price('input_unit_cost').notNull(),
   initialQuantityBase: count('initial_quantity_base').notNull(), remainingQuantityBase: count('remaining_quantity_base').notNull(), initialCostAmount: money('initial_cost_amount').notNull(), remainingCostAmount: money('remaining_cost_amount').notNull(), version: count('version').notNull().default(1),

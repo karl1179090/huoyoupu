@@ -1,3 +1,6 @@
+import {registerPurchase} from './modules/purchase/index.js';
+import {registerTransfer} from './modules/transfer/index.js';
+import {registerLegacy} from './modules/legacy/index.js';
 import Fastify, {type FastifyServerOptions} from 'fastify';
 import type {Pool} from 'pg';
 import {registerAi,type AiOptions} from './modules/ai/index.js';
@@ -31,6 +34,9 @@ export function createApp(options: AppOptions = {}) {
     registerInventory(app, {pool: database, security});
     registerSales(app, {pool: database, security}, {finance: financePort});
     registerFinance(app, {pool: database, security});
+    registerPurchase(app, {pool: database, security});
+    registerLegacy(app, {pool: database, security});
+    registerTransfer(app, {pool: database, security});
     registerReporting(app, {pool: database, security});
     registerPrinting(app, {pool: database, security});
     registerAi(app, {pool: database, security}, ai);

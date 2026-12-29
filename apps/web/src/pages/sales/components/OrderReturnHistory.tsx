@@ -36,7 +36,12 @@ export function OrderReturnHistory({ items, onRestock }: Props) {
                 <div key={line.id} className="sales-return-summary">
                   <span>{line.productName || '商品未留档'} · {line.warehouseName || '仓库未留档'}
                     {line.unitName && ` · 销售单位 ${line.unitName}`}</span>
-                  <span>退 {line.quantityBase} 基础单位 · ¥{line.returnAmount}</span>
+                  <span>
+                    {line.quantity != null
+                      ? `退 ${line.quantity} ${line.unitName || ''}（${line.quantityBase} 基础单位）`
+                      : `退 ${line.quantityBase} 基础单位`}
+                    {' · ¥'}{line.returnAmount}
+                  </span>
                   <span>{status}（{line.restockedQuantityBase}/{line.quantityBase}）</span>
                 </div>
               );

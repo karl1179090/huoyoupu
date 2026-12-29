@@ -9,6 +9,7 @@
     "test": "npm run build && npm run test:unit && npm run test:db",
     "test:unit": "tsx scripts/test-unit.ts",
     "test:db": "tsx scripts/test-postgres.ts",
+    "legacy:migrate": "node --conditions=development --import tsx scripts/legacy-migration/cli.ts",
     "db:migrate": "tsx packages/database/src/cli.ts",
     "dev:api": "tsx watch --conditions=development apps/api/src/server.ts",
     "admin:init": "tsx --conditions=development apps/api/src/modules/auth/initialize.ts",

@@ -1,13 +1,13 @@
 # API 契约
 
-状态：保留规划基线；后端实现与验证见 [交付索引](../backend-delivery.md) 和 [共享生成契约](../../packages/contracts/src/generated/openapi.json)。机器字段、required、枚举及响应类型见 [OpenAPI JSON](api-contract.openapi.json)，业务保护条件以本说明和各 specs 为准。机器契约采用 [OpenAPI 3.1.1](https://spec.openapis.org/oas/v3.1.1.html)。
+后端实现与验证见 [交付索引](../backend-delivery.md) 和 [共享生成契约](../../packages/contracts/src/generated/openapi.json)。机器字段、required、枚举及响应类型见 [OpenAPI JSON](api-contract.openapi.json)，业务保护条件以本说明和各 specs 为准。机器契约采用 [OpenAPI 3.1.1](https://spec.openapis.org/oas/v3.1.1.html)。
 
 ## 传输、权限和通用约定
 
 - 基址 `/api/v1`，JSON UTF-8，同源网页部署。路径标识为 UUID；成功直接返回所列 DTO，不额外包一层 `data`；无正文为 204。
-- 货币金额为固定两位字符串，如 `"100.00"`；单价及成本最多六位，如 `"1.500000"`。数量和版本为安全整数，毫米尺寸可为小数。不能把字符串金额转为原生浮点后做业务记账。
+- 货币金额为固定两位字符串，如 `"100.00"`；单价及成本最多六位，如 `"1.500000"`。基础数量和版本为安全整数。包装数量接受正安全整数或正十进制字符串，如 2 或 `"2.5"`。按所选单位倍率换算后必须恰好是正安全整数基础量，禁止取整。毫米尺寸可为小数。不能把字符串金额转为原生浮点后做业务记账。
 - `GET /auth/session` 在未登录时也能取得 `user:null` 及 CSRF 挑战；登录后返回角色和新令牌。会话 Cookie 使用 `__Host-huoyoupu_session`、HttpOnly、Secure、Path=/、SameSite；写请求校验同源及 `X-CSRF-Token`。令牌轮换、过期和状态由后端处理，前端不读取会话秘密。防护设计参考 [OWASP CSRF 指南](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html)。
-- 员工只可访问订单只读、打印数据与日志、打印所需的公司/模板只读投影；不开放商品库存、客户往来、报表或 AI。直接请求管理接口返回 403。
+- 员工只可访问正式和历史销售只读投影、打印数据与日志、打印所需的公司/模板只读投影；不开放商品库存、采购、表格传输、客户往来、报表或 AI。直接请求管理接口返回 403。
 - `OrderPublic / OrderSummaryPublic / OrderLinePublic` 不存在成本毛利字段；管理员使用对应 Admin 类型。`PrintData` 无论角色均不包含成本毛利。版本列表不能成为绕过字段授权的入口。
 - OpenAPI 的 `x-response-schema-by-role` 指定按角色校验的响应 schema。不能仅验证通用 union 就断言员工字段安全，因为管理员响应也能通过 union；角色投影须有独立负向校验。
 - 所有业务关键写入都要求 `Idempotency-Key`（16–128 字符）；同一意图重试沿用原键，修正正文或开始新意图换新键。相同键不同正文 409；已完成重放返回原状态与正文，并可带 `Idempotency-Replayed:true`。先检查当前权限再重放缓存。
@@ -22,17 +22,17 @@
 | DTO | 关键字段及含义 |
 | --- | --- |
 | `ProductCreate / Product` | 编码、名称、规格、品牌、基础单位、单位与条码。`mnemonicCode` 为生效助记码，`generatedMnemonicCode` 为自动值，`mnemonicCodeOverride` 为可选校正；名称变动未给新覆盖时清除旧覆盖。`500ml酱油` 必须得到 `500mljy` |
-| `UnitCreate / Unit` | `multiplierBase`、单位默认售价及可选参考进价；基础倍率 1，交易引用后不得改义。条码按字符串处理，初次商品创建的条码以单位名称关联，之后用单位标识 |
-| `Customer / Address` | 客户统一账户、多配送地址；订单保存 `deliverySnapshot`，缺少地址时可显式输入快照，资料改名不回写旧单 |
-| `PriceQuote` | `unitPrice`、`source` 和历史订单/版本/明细标识；严格按历史有效价、客户专属价、默认价排序。历史价按折扣后净额换算到同单位并给出原净额；单价最多六位，来源净额保持分 |
-| `ReceiptInput / Receipt` | `kind:purchase/opening`、仓库、实际入库时间、整数单位数量、实际单位成本；确认即形成批次，`recordedAt` 为系统登记时间 |
+| `UnitCreate / Unit` | `multiplierBase`、独立的零售、批发、大客户价及默认进价，零售未设用 `defaultSalePriceSet=false` 区分显式零价；基础倍率 1，交易引用后不得改义。条码按字符串处理，初次商品创建的条码以单位名称关联，之后用单位标识 |
+| `Customer / Address` | 客户等级 `priceTier`、统一账户、多配送地址；订单保存 `deliverySnapshot`，缺少地址时可显式输入快照，资料改名不回写旧单 |
+| `PriceQuote` | `unitPrice`、`source` 和历史订单/版本/明细标识；依次取本系统有效成交、已核实旧成交、客户专属价、客户等级价、该单位零售价，最后由管理员填写。同日多价顺序不明时用 `selection_required` 提示人工选择，缺价用 `manual_required`，两者都不能当零价。历史价按折扣后净额换算到同单位并给出原净额；单价最多六位，来源净额保持分 |
+| `ReceiptInput / Receipt` | 新建仅接受 `kind:opening`，按仓库、实际入库时间、包装数量和单位成本形成期初批次。旧采购记录可查，继续用 `purchase` 新建返回 409，采购须走采购确认 |
 | `Batch` | 商品仓库、原成本单位及倍率、实际/登记时间、基础余量、剩余成本和版本；输入成本不以当前默认进价替代 |
 | `Stocktake` | 创建时捕获批次账面数量和版本；PATCH 实盘、盘盈成本；confirm 再校验快照。空 `batchId` 表示账面为零的新库存；正差创建新批，负差扣指定批次 |
-| `OrderDraftInput` | 客户、地址或快照、逐行商品/仓库/单位/整数数量/明确成交价、自动或手动选批、整单优惠和抹零；输入成交价由管理员选择，不在确认时被服务器静默改成另一建议价 |
+| `OrderDraftInput` | 客户、地址或快照、逐行商品/仓库/单位/包装数量/明确成交价、自动或手动选批、整单优惠和抹零；输入成交价由管理员选择，不在确认时被服务器静默改成另一建议价 |
 | `OrderAdmin / OrderPublic` | `version` 为当前写版本，`revisionId / revisionNo` 指定内容快照；商业金额、返回明细和打印状态明确。历史读取带 `isCurrentRevision:false`，历史内容不可直接覆盖 |
 | `OrderQuote` | `calculation` 返回规范化金额、成本、分批预估及账户影响；不创建销售、资金或库存预留，`stockReserved:false`。新增报价没有虚假的已持久化订单标识 |
 | `OrderReviseInput` | 原订单版本、原因、可选头字段和按行 `add / set / remove` 命令；保留稳定 `lineId`，不要求前端拷贝历史后整单覆盖 |
-| `SalesReturn` | 原订单版本、整数基础退货量、原消耗段、销售信用额、成本信用额、实际返库量与已关联实退额；无成本的员工订单摘要不复用此管理 DTO |
+| `SalesReturn` | 原订单版本、退货输入二选一（`quantityBase` 或 `unitId + quantity`）、原消耗段、销售信用额、成本信用额、实际返库量与已关联实退额；无成本的员工订单摘要不复用此管理 DTO |
 | `RestockInput` | 按 `returnAllocationId` 指定实际返库基础数量，记录实际时间，累计不能超过确认退货来源；返库返回新的退货版本 |
 | `CustomerBalance` | `netBalance` 正为净欠款、负为净余额；`receivableBalance=max(net,0)`、`creditBalance=max(-net,0)`；`unallocatedAmount` 是尚未核销的款，不自动等同于可退款净余额 |
 | `CashInput / CashEvent` | `receipt/refund`、客户、金额、实际时间、方式与备注；收款可自动或手动分配多单，退款可关联退货。只登记真实发生，不发起第三方支付 |
@@ -41,7 +41,9 @@
 | `ReportQuery / ReportResult` | 固定类型、期间、筛选及分组；`quantityBasis` 默认 ordered，也可明确 net；各类型有固定行 DTO，不返回由模型临时发明的列 |
 | `AiResult` | `answered` 返回结构化报表、摘要及证据；`needs_clarification` 返回问题和候选。超时/超限用标准错误，不返回虚构答案 |
 
-完整字段、空值和数组上限以机器契约为准。商品与单位单价/成本不强制为整数；首版“整数数量”不等于“整数金额”。
+完整字段、空值和数组上限以机器契约为准。包装数量返回时去掉小数末尾的零，整数仍返回数字。基础量、批次分配和库存流水保持整数。自动报价回传 `priceOrigin=auto` 与 `priceVersion`，版本过期返回 409。手工价与明确赠品零价须保留原意。
+
+分模块说明见[商品包装与报价](catalog-pricing.md)、[采购和供应商](../purchase.md)、[历史单据](../legacy-documents.md)、[客户往来](../finance.md)、[表格导入导出](../transfer.md)、[报表口径](../reporting.md)及[年度迁移命令](../legacy-migration.md)。历史单据通过独立 ID 引用，不能以旧单号修改或作废正式单。普通表格留档不进入报价、库存、往来或报表。
 
 ## 查单、结算和退货
 
@@ -88,7 +90,7 @@
 
 ### 退货、返库与资金
 
-1. 按原行 `quantityBase` 确认退货；可指定原 `saleAllocationId`，否则后扣先退。累计不能超过可退量，退货金额使用原优惠后成交，成本使用原批次来源。
+1. 原单退货每行传 `quantityBase`，或以 `unitId` 和 `quantity` 成对提交包装量，不得混用；可指定原 `saleAllocationId`，否则后扣先退。累计不能超过可退量，退货金额使用原优惠后成交，成本使用原批次来源。
 2. 确认退货立即产生商业调整，实际返库通过 `restocks` 单独提交；实际退款通过 `cash-events` 单独登记。不同步时分别显示，不自动连做三步。
 3. 同一退货可分次返库，必须按原仓原批；`not_returning` 部分成本单列损失，后续实际返库时关联原损失冲正而不是再获一笔盘盈。
 4. 收款 auto 优先最早欠款，manual 指定的分配合计不得超过收款且目标同客户；余款留账户。余额应用只是核销，不写新的实收。
@@ -108,7 +110,7 @@
 
 - `PrintConfig.layout` 可选 `standard` 或 `dispatch`，省略时保留旧版解释和默认模板。字号 `fontSizePt` 为 6–36 pt。纸张保留统一 `marginMm`，设置 `marginsMm` 时必须同时提供 `top/right/bottom/left`，各为 0–50 mm，覆盖统一边距。可用尺寸按方向换算后再扣四边，列宽合计和最小行高由服务端复核。
 - 240 × 93 mm 出货单用 `custom` 横向纸，统一边距 0，四边下 2、其余 0，最小行高 6 mm。默认列依次为 `lineNo/productCode/productName/quantity/unitName/specification/unitPrice/netAmount/remark`，宽度依次为 10、26、60、10、12、13、18、22、40 mm。`showRemark` 控制整单备注，`footerFields` 允许客户签名、配送签名、开单人、商行电话。
-- `PrintData.order` 对所有角色均为 `OrderPublic`。单头 `customerPhone` 取客户电话快照，`phone` 取配送电话。`issuerName` 为首次确认人，`productCode` 是保留前导零的字符串。历史缺失值留空。数量按销售行数量相加，历史拆分行数量为空时使用已标明单位的基础量。总价取分摊后的行净额，整单优惠及抹零只扣一次。禁止配置或返回内部资金、成本和毛利字段。
+- `PrintData.order` 对所有角色均为 `OrderPublic`。单头 `customerPhone` 取客户电话快照，`phone` 取配送电话。`issuerName` 为首次确认人，`productCode` 是保留前导零的字符串。历史缺失值留空。数量合计 `quantityTotal` 按销售行精确相加，历史拆分行数量为空时使用已标明单位的基础量。总价取分摊后的行净额，整单优惠及抹零只扣一次。禁止配置或返回内部资金、成本和毛利字段。
 
 #### 批量打印与结果恢复
 
@@ -129,6 +131,13 @@
 | customer_balances | customer | customerIds | CustomerBalanceRow |
 | cash_flow | 不分组，逐笔 | customerIds | CashFlowRow |
 | inventory_loss | 不分组，逐笔 | productIds、warehouseIds、batchIds | InventoryLossRow |
+| purchase_summary | 默认不分组，或 supplier | supplierIds、productIds、warehouseIds | PurchaseSummaryRow |
+| sales_ranking | 默认 customer，或 product | customerIds、productIds、warehouseIds | SalesRankingRow |
+| price_trend | 默认 product + month，或 product + day | productIds、warehouseIds | PriceTrendRow |
+| inventory_movements | 不分组，逐笔 | productIds、warehouseIds、batchIds | InventoryMovementRow |
+| supplier_cash_flow | 不分组，逐笔 | supplierIds | SupplierCashFlowRow |
+
+`coverage` 随快照保存历史来源、批次、区间、切换时刻和覆盖缺口。销售行的 `profitCoverage` 区分 full、partial、unavailable。毛利率仅用有原始成本的切换后净销售额 `profitSalesAmount` 作分母，分母为零时返回 null。纯历史的成本、毛利和毛利率均为 null。未核实的包装量计入 `unconvertedLines`，已知金额仍计入相应的合计。
 
 只按 product 比较时，CustomerProductRow 的 customerId/customerName 为 null；库存仅按 product 汇总时 warehouseId/warehouseName 为 null，未按批次分组时 batchId 和批次时间为 null。每行仍有确定商品与基础单位，不能按仓库把不同单位数量直接合成一项。
 
@@ -136,7 +145,7 @@
 
 `mtd_previous` 由后端决定本月及上月同期，不接受矛盾的显式日期；`calendar_months` 需给月初 start 和下月月初 end，基期省略则用上一个完整自然月；`custom` 必须给 start/end，比较类型还需完整 baselineStart/baselineEnd。库存及客户余额使用 pointAsOf（默认当前），不接受期间发生额参数。quantityBasis 仅比较类型适用，默认 ordered，可明确 net；基期净量非正时 changePercent 为 null。
 
-结果的 asOf 是本次数据视图截止点，pointAsOf 是查询的状态截止点；客户历史余额按业务分录日期求截至值，历史库存按库存记账流水截止，不能混同这两个时间轴或把后来发生的改单库存倒记。旧结果的同 ID 分页仍读取原来源，不重新解释当前参数。
+结果的 asOf 是本次数据视图截止点，pointAsOf 是查询的状态截止点；切换前客户余额取已核实快照及后续净变动，缺少分配证据时 `CustomerBalanceRow.unallocatedAmount` 返回 null。正式账户按业务分录日期求截至值，库存按库存记账流水截止，不能混同这两个时间轴或把后来发生的改单库存倒记。旧结果的同 ID 分页仍读取原来源，不重新解释当前参数。
 
 ## 标准错误
 
@@ -255,7 +264,7 @@
 | `POST /orders/quote` | 管理员 | OrderQuoteInput | 200 OrderQuote |
 | `GET /orders/{orderId}` | 管理员/员工 | — | 200 OrderRead |
 | `PATCH /orders/{orderId}` | 管理员 | OrderDraftPatch | 200 OrderAdmin |
-| `POST /orders/{orderId}/confirm` | 管理员 | VersionInput | 200 OrderAdmin |
+| `POST /orders/{orderId}/confirm` | 管理员 | OrderConfirmInput | 200 OrderAdmin |
 | `GET /orders/{orderId}/revisions` | 管理员/员工 | — | 200 OrderRevisionPage |
 | `POST /orders/{orderId}/revisions` | 管理员 | OrderReviseInput | 201 OrderAdmin |
 | `GET /orders/{orderId}/revisions/{revisionId}` | 管理员/员工 | — | 200 OrderRead |
@@ -287,21 +296,77 @@
 | `GET /orders/{orderId}/print-jobs` | 管理员/员工 | — | 200 PrintJobPage |
 | `POST /orders/{orderId}/print-jobs` | 管理员/员工 | PrintJobInput | 201 PrintJob |
 | `PATCH /print-jobs/{printJobId}/status` | 管理员/员工 | PrintStatusInput | 200 PrintJob |
-| `POST /print-batches/preview` | 管理员/员工 | PrintBatchPreviewInput | 200 PrintBatchPreview |
-| `POST /print-batches` | 管理员/员工 | PrintBatchInput | 201 PrintBatch |
-| `GET /print-batches/{batchId}` | 管理员/发起人 | — | 200 PrintBatch |
 | `POST /reports/query` | 管理员 | ReportQuery | 200 ReportResult |
 | `GET /report-runs/{reportRunId}` | 管理员 | — | 200 ReportResult |
 | `GET /report-runs/{reportRunId}/sources` | 管理员 | — | 200 SourcePage |
 | `POST /ai/queries` | 管理员 | AiInput | 200 AiResult |
 | `GET /print-templates/{templateId}/versions/{templateVersionId}` | 管理员/员工 | — | 200 PrintTemplateVersion |
+| `GET /orders/{orderId}/operations` | 管理员 | — | 200 OrderOperationPage |
+| `GET /orders/{orderId}/settlement` | 管理员 | — | 200 OrderSettlementDetail |
+| `POST /orders/{orderId}/settlements` | 管理员 | OrderSettlementInput | 201 OrderSettlementDetail |
+| `GET /order-lines` | 管理员/员工 | — | 200 OrderLinePage |
+| `POST /print-batches/preview` | 管理员/员工 | PrintBatchPreviewInput | 200 PrintBatchPreview |
+| `POST /print-batches` | 管理员/员工 | PrintBatchInput | 201 PrintBatch |
+| `GET /print-batches/{batchId}` | 管理员/发起人 | — | 200 PrintBatch |
+| `GET /products/{productId}/packaging-candidates` | 管理员 | — | 200 PackagingCandidates |
+| `POST /products/{productId}/packaging-candidates` | 管理员 | PackagingCandidateInput | 201 PackagingCandidate |
+| `POST /products/{productId}/packaging-candidates/{candidateId}/approve` | 管理员 | PackagingApproval | 200 PackagingCandidate |
+| `GET /suppliers` | 管理员 | — | 200 SupplierPage |
+| `POST /suppliers` | 管理员 | SupplierCreate | 201 Supplier |
+| `GET /suppliers/{supplierId}` | 管理员 | — | 200 Supplier |
+| `PATCH /suppliers/{supplierId}` | 管理员 | SupplierUpdate | 200 Supplier |
+| `GET /suppliers/{supplierId}/purchase-quote` | 管理员 | — | 200 PurchaseQuote |
+| `GET /purchases` | 管理员 | — | 200 PurchasePage |
+| `POST /purchases` | 管理员 | PurchaseInput | 201 Purchase |
+| `GET /purchases/{purchaseId}` | 管理员 | — | 200 Purchase |
+| `PATCH /purchases/{purchaseId}` | 管理员 | PurchaseUpdate | 200 Purchase |
+| `POST /purchases/{purchaseId}/confirm` | 管理员 | PurchaseConfirm | 201 Purchase |
+| `POST /purchases/{purchaseId}/copy` | 管理员 | VersionInput | 201 Purchase |
+| `POST /purchases/{purchaseId}/returns` | 管理员 | PurchaseReturnInput | 201 PurchaseReturn |
+| `POST /purchase-returns` | 管理员 | PurchaseReturnInput | 201 PurchaseReturn |
+| `GET /purchase-returns` | 管理员 | — | 200 PurchaseReturnPage |
+| `GET /purchase-returns/{returnId}` | 管理员 | — | 200 PurchaseReturn |
+| `GET /suppliers/{supplierId}/balance` | 管理员 | — | 200 SupplierBalance |
+| `GET /suppliers/{supplierId}/unpaid` | 管理员 | — | 200 SupplierLedger |
+| `GET /suppliers/{supplierId}/ledger` | 管理员 | — | 200 SupplierLedger |
+| `POST /suppliers/{supplierId}/opening` | 管理员 | SupplierOpening | 201 SupplierBalance |
+| `POST /suppliers/{supplierId}/payments` | 管理员 | SupplierPayment | 201 SupplierBalance |
+| `POST /suppliers/{supplierId}/refunds` | 管理员 | SupplierRefund | 201 SupplierBalance |
+| `POST /suppliers/{supplierId}/allocations` | 管理员 | SupplierApply | 201 SupplierBalance |
+| `POST /suppliers/{supplierId}/entries/{entryId}/reverse` | 管理员 | SupplierReverse | 201 SupplierBalance |
+| `POST /suppliers/{supplierId}/statements` | 管理员 | SupplierStatementInput | 201 SupplierStatement |
+| `GET /suppliers/{supplierId}/statements` | 管理员 | — | 200 SupplierStatements |
+| `GET /legacy-documents` | 管理员/员工 | — | 200 LegacyPageAdmin / LegacyPagePublic |
+| `GET /legacy-documents/{legacyDocumentId}` | 管理员/员工 | — | 200 LegacyDocumentAdmin / LegacyDocumentPublic |
+| `POST /legacy-documents/{legacyDocumentId}/lines/{lineId}/reviews` | 管理员 | LegacyReviewInput | 201 LegacyLineAdmin |
+| `GET /legacy-documents/{legacyDocumentId}/copy` | 管理员 | — | 200 LegacyCopy |
+| `GET /legacy-documents/{legacyDocumentId}/print-data` | 管理员/员工 | — | 200 LegacyPrintData |
+| `GET /legacy-documents/{legacyDocumentId}/print-jobs` | 管理员/员工 | — | 200 LegacyPrintPage |
+| `POST /legacy-documents/{legacyDocumentId}/print-jobs` | 管理员/员工 | LegacyPrintInput | 201 LegacyPrintJob |
+| `PATCH /legacy-print-jobs/{jobId}/status` | 管理员/员工 | PrintStatusInput | 200 LegacyPrintJob |
+| `GET /customers/{customerId}/opening-items` | 管理员 | — | 200 CustomerOpeningItemPage |
+| `POST /independent-returns` | 管理员 | IndependentReturnInput | 201 IndependentReturn |
+| `GET /independent-returns/{returnId}` | 管理员 | — | 200 IndependentReturn |
+| `POST /independent-returns/{returnId}/dispositions` | 管理员 | IndependentDispositionInput | 201 IndependentReturn |
+| `GET /transfer/templates/{kind}` | 管理员 | — | 200 CSV / XLSX |
+| `POST /transfer/imports` | 管理员 | PreviewTransferImportInput | 201 TransferImportBatch |
+| `GET /transfer/imports` | 管理员 | — | 200 TransferBatchPage |
+| `GET /transfer/imports/{batchId}` | 管理员 | — | 200 TransferImportBatch |
+| `POST /transfer/imports/{batchId}/commit` | 管理员 | TransferVersionInput | 200 TransferImportBatch |
+| `PATCH /transfer/imports/{batchId}/items/{itemId}` | 管理员 | EditTransferOrderInput | 200 TransferImportItem |
+| `POST /transfer/imports/{batchId}/items/{itemId}/confirm` | 管理员 | TransferVersionInput | 200 TransferImportItem |
+| `GET /archived-bills` | 管理员 | — | 200 ArchivedBillPage |
+| `GET /archived-bills/{id}` | 管理员 | — | 200 ArchivedBillDetail |
+| `GET /products/export` | 管理员 | — | 200 CSV / XLSX |
+| `GET /orders/export` | 管理员 | — | 200 CSV / XLSX |
+| `GET /archived-bills/export` | 管理员 | — | 200 CSV / XLSX |
 
 ## 实施与契约演进
 
-apply 阶段在 `packages/contracts` 建立共享运行时校验和类型，生成或校对 OpenAPI，并对本提案基线做语义差异检查。字段、权限、状态或业务口径有变化时同步更新 OpenSpec 和契约；前后端不得各自维护相冲突的计算规则。当前结构验证只证明文档格式及引用合法，不代表任何 HTTP 路由已经通过运行测试。
+修改 `api-contract.openapi.json` 后运行 `npm run generate -w @huoyoupu/contracts` 和 `npm run check:generated -w @huoyoupu/contracts`。前后端共用生成类型及运行时校验。权限、金额、库存和报表口径还需通过对应的 HTTP 和数据库测试。
 
 ## 销售开单快捷录入
 
 - `GET /customers` 支持 `activeOnly=true`。q 可匹配名称、编码、名称拼音首字母、联系人、电话及启用地址的联系人和电话。
-- `GET /products` 的 q 增加规格匹配。传 warehouseId 后每项含 stockQuantityBase（基础单位，未入库为零）。inStockOnly=true 必须指定仓库。historyCustomerId 限该客户当前有效成交，barcode 按字符串精确匹配，使用 barcodes 中对应 unitId。可组合筛选，变更条件须重置游标。
+- `GET /products` 的 q 增加规格匹配。传 warehouseId 后每项含 stockQuantityBase（基础单位，未入库为零）。inStockOnly=true 必须指定仓库。historyCustomerId 限该客户当前有效成交，barcode 精确匹配启用的商品和条码所绑定的启用单位。仅管理核对时用 includeInactive=true 查看停用记录，扫码不可回退为其他包装。可组合筛选，变更条件须重置游标。
 - `POST /orders/{orderId}/confirm` 的 OrderConfirmInput 保留 expectedVersion，可选 settlement 含 receiptAmount、balanceAmount（两位非负金额）、method（沿用收款方式）、expectedAccountVersion（确认前 CustomerBalance.version）。无资金操作时省略 settlement。合计应大于零且不超过本单 totalAmount。余额上限取确认前 creditBalance 和 unallocatedAmount 较小值。先抵扣再按确认时间登记实际收款，均仅核销本单，同事务失败回滚。返回 OrderAdmin.accountChanges 的 afterNetBalance 包含本次收款。草稿与报价不接收 settlement。
